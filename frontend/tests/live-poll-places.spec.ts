@@ -12,6 +12,57 @@ async function post(page: Page, path: string, data: object) {
   return response.json();
 }
 
+for (const { label, url, name, latitude, longitude, destination } of [
+  {
+    label: '只有地名',
+    url: 'https://www.google.com/maps/place/京都車站',
+    name: '京都車站',
+    latitude: '',
+    longitude: '',
+    destination: '京都車站',
+  },
+  {
+    label: '只有座標',
+    url: 'https://maps.google.com/?q=0,0',
+    name: '',
+    latitude: '0',
+    longitude: '0',
+    destination: '0,0',
+  },
+]) {
+  test(`連續匯入 Maps 連結，第二筆${label}時只使用新地點導航`, async ({ page }) => {
+    const trip = await post(page, '/trips', { title: '地點匯入測試' });
+    await page.goto('/?trip=' + trip.id);
+    const places = page.getByRole('button', { name: '候選景點', exact: true });
+    await places.click();
+    await page.getByRole('button', { name: '新增景點', exact: true }).first().click();
+    const form = page.getByRole('dialog', { name: '新增候選景點' });
+    const search = form.getByRole('searchbox', { name: '搜尋地點' });
+    const importLink = form.getByRole('button', { name: '搜尋', exact: true });
+    await search.fill('https://www.google.com/maps/place/Taipei+101/data=!3d25.0339!4d121.5645');
+    await importLink.click();
+    await expect(form.getByLabel('景點名稱')).toHaveValue('Taipei 101');
+    await expect(form.getByLabel('緯度')).toHaveValue('25.0339');
+
+    await search.fill(url);
+    await importLink.click();
+    await expect(form.getByLabel('景點名稱')).toHaveValue(name);
+    await expect(form.getByLabel('緯度')).toHaveValue(latitude);
+    await expect(form.getByLabel('經度')).toHaveValue(longitude);
+
+    const savedName = name || '座標測試點';
+    if (!name) await form.getByLabel('景點名稱').fill(savedName);
+    await form.getByRole('button', { name: '儲存景點' }).click();
+    await expect(form).toHaveCount(0);
+    await page.reload();
+    await places.click();
+    await expect(page.getByRole('link', { name: '導航至' + savedName })).toHaveAttribute(
+      'href',
+      'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination),
+    );
+  });
+}
+
 test('同名景點各自保留 ID，自訂名稱與手動選項不改變連結', async ({ page }) => {
   const trip = await post(page, '/trips', { title: '同名景點票選' });
   const root = '/trips/' + trip.id;

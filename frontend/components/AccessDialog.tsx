@@ -44,8 +44,10 @@ export default function AccessDialog({
     setPending('google');
     setError('');
     try {
+      const returnUrl = new URL(location.href);
+      if (createAfterLogin) returnUrl.searchParams.set('action', 'create');
       const { url } = await api<{ url: string }>('/auth/google', 'POST', {
-        return_to: createAfterLogin ? '/?action=create' : location.pathname + location.search,
+        return_to: returnUrl.pathname + returnUrl.search + returnUrl.hash,
       });
       window.location.assign(url);
     } catch (e) {

@@ -259,13 +259,20 @@ export default function Workspace() {
       ),
     );
     setRoute(readRoute());
-    const params = new URLSearchParams(location.search);
-    const code = params.get('invite');
+    const url = new URL(location.href);
+    const code = url.searchParams.get('invite');
     if (code) {
       setInvite(code);
       setDialog('join');
     }
-    if (params.has('error')) setError('登入未完成，請重新嘗試。');
+    const loginError = url.searchParams.get('error');
+    if (loginError !== null) {
+      setError(
+        loginError === 'access_denied' ? '已取消 Google 登入。' : '登入未完成，請重新嘗試。',
+      );
+      url.searchParams.delete('error');
+      history.replaceState(history.state, '', url);
+    }
     const pop = () => {
       setRoute(readRoute());
       setDialog(null);

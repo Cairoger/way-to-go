@@ -190,8 +190,9 @@ def main():
             "LOCAL_TEST_PASSWORD_HASH": f"pbkdf2_sha256$600000${salt.hex()}${digest}",
             "WIKI_API_URL": "",
             "OPEN_METEO_URL": "",
-            "GOOGLE_CLIENT_ID": "",
-            "GOOGLE_CLIENT_SECRET": "",
+            # The Google cancellation suite intercepts the consent screen before it reaches Google.
+            "GOOGLE_CLIENT_ID": "waytogo-browser-test.invalid",
+            "GOOGLE_CLIENT_SECRET": "unused-in-cancellation-tests",
             "VAPID_PRIVATE_KEY": "",
             "VAPID_SUBJECT": "",
         }

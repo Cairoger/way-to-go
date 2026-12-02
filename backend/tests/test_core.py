@@ -14,7 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 from app import auth
 from app.core import COOKIE, digest, make_session
 from app.main import app
-from app.models import Invitation, LoginSession, utcnow
+from app.models import Invitation, LoginSession, OAuthAttempt, utcnow
 from app.realtime import hub
 
 
@@ -201,6 +201,88 @@ def test_google_oidc_cookie_rotation_and_state_binding(client, guest, monkeypatc
         ).status_code
         == 401
     )
+
+
+@pytest.mark.parametrize(
+    ("provider_error", "public_error"),
+    [("access_denied", "access_denied"), ("temporarily_unavailable", "google_login_failed")],
+)
+def test_google_authorization_error_returns_to_trip_and_keeps_guest(
+    client, guest, monkeypatch, provider_error, public_error
+):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(auth, "exchange_code", lambda *_: pytest.fail("Unexpected token exchange"))
+    profile = guest.get("/api/v1/auth/me").json()
+    session = guest.cookies.get(COOKIE)
+    start = guest.post("/api/v1/auth/google", json={"return_to": "/?trip=123&action=create#main"})
+    state = parse_qs(urlsplit(start.json()["url"]).query)["state"][0]
+    params = {"state": state, "error": provider_error}
+
+    assert client.get(auth.OAUTH_PATH, params=params).status_code == 401
+    assert guest.get(auth.OAUTH_PATH, params={"state": state}).status_code == 401
+    response = guest.get(auth.OAUTH_PATH, params=params)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"http://testserver/?trip=123&error={public_error}#main"
+    assert "set-cookie" not in response.headers
+    assert guest.cookies.get(COOKIE) == session
+    assert guest.get("/api/v1/auth/me").json() == profile
+    with make_session() as db:
+        assert (
+            db.scalar(select(OAuthAttempt.id).where(OAuthAttempt.state_hash == digest(state)))
+            is None
+        )
+
+
+def test_late_browser_cancellation_leaves_newer_google_attempt_usable(client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+    states = []
+    for target in ("/?view=archive", "/?view=examples"):
+        start = client.post("/api/v1/auth/google", json={"return_to": target})
+        states.append(parse_qs(urlsplit(start.json()["url"]).query)["state"][0])
+
+    def cancel(state):
+        return client.get(
+            auth.OAUTH_PATH,
+            params={"state": state, "error": "access_denied"},
+            headers={"Accept": "text/html"},
+        )
+
+    stale = cancel(states[0])
+    assert stale.status_code == 303
+    assert stale.headers["location"] == "http://testserver/?error=google_login_failed"
+    assert "set-cookie" not in stale.headers
+    current = cancel(states[1])
+    assert current.status_code == 303
+    assert current.headers["location"] == "http://testserver/?view=examples&error=access_denied"
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_delayed_google_cancellation_response_preserves_new_login(client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
+    first = client.post("/api/v1/auth/google", json={})
+    first_state = parse_qs(urlsplit(first.json()["url"]).query)["state"][0]
+    # Keep the old response in flight until the browser has received the newer flow cookie.
+    with TestClient(app, follow_redirects=False) as in_flight:
+        in_flight.cookies.update(client.cookies)
+        cancelled = in_flight.get(
+            auth.OAUTH_PATH, params={"state": first_state, "error": "access_denied"}
+        )
+    assert cancelled.status_code == 303
+    second = client.post("/api/v1/auth/google", json={"return_to": "/?view=examples"})
+    query = parse_qs(urlsplit(second.json()["url"]).query)
+    client.cookies.extract_cookies(cancelled)
+
+    monkeypatch.setattr(
+        auth, "exchange_code", lambda *_: {"sub": "second-login", "nonce": query["nonce"][0]}
+    )
+    success = client.get(auth.OAUTH_PATH, params={"state": query["state"][0], "code": "mock-code"})
+    assert success.status_code == 303
+    assert success.headers["location"] == "http://testserver/?view=examples"
+    assert client.get("/api/v1/auth/me").json()["account_type"] == "google"
 
 
 def test_first_google_login_can_create_trip_and_invite(client, monkeypatch):

@@ -17,6 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import URL
 
 from .core import COOKIE, DB, Actor, digest, fail, local_test_config, public_origin, valid_session
 from .models import AuthIdentity, LoginSession, Membership, OAuthAttempt, User, as_utc, utcnow
@@ -268,7 +269,9 @@ def exchange_code(code: str, verifier: str, client_id: str, client_secret: str):
 
 
 @router.get("/auth/google/callback")
-async def google_callback(request: Request, db: DB, state: str = "", code: str = ""):
+async def google_callback(
+    request: Request, db: DB, state: str = "", code: str = "", error: str = ""
+):
     client_id, client_secret = credentials()
     attempt = db.scalar(
         select(OAuthAttempt).where(OAuthAttempt.state_hash == digest(state)).with_for_update()
@@ -276,14 +279,27 @@ async def google_callback(request: Request, db: DB, state: str = "", code: str =
     binding = request.cookies.get(OAUTH_COOKIE, "")
     if (
         not attempt
-        or not code
+        or not (code or error)
         or as_utc(attempt.expires_at) <= utcnow()
         or not hmac.compare_digest(flow_binding(request, binding), attempt.binding_hash)
     ):
+        if error and "text/html" in request.headers.get("accept", ""):
+            # A stale browser tab can return home without disturbing the current login attempt.
+            return RedirectResponse(
+                public_origin() + "/?error=google_login_failed", status_code=303
+            )
         fail(401, "INVALID_OIDC_STATE", "登入連結已失效，請重新開始 Google 登入。")
     nonce, verifier, return_to = attempt.nonce, attempt.verifier, attempt.return_to
     db.delete(attempt)
     db.commit()
+    destination = URL(public_origin() + return_to)
+    if error:
+        public_error = "access_denied" if error == "access_denied" else "google_login_failed"
+        # The attempt is consumed. A late cancellation must not clear a newer tab's flow cookie.
+        return RedirectResponse(
+            destination.remove_query_params("action").include_query_params(error=public_error),
+            status_code=303,
+        )
     claims = await run_in_threadpool(exchange_code, code, verifier, client_id, client_secret)
     if not claims.get("sub") or not hmac.compare_digest(claims.get("nonce", ""), nonce):
         fail(401, "INVALID_OIDC_NONCE", "Google 身分驗證結果不符合此次登入。")
@@ -328,12 +344,12 @@ async def google_callback(request: Request, db: DB, state: str = "", code: str =
         db.add(user)
         db.flush()
         db.add(AuthIdentity(user_id=user.id, provider="google", provider_subject=claims["sub"]))
-    response = RedirectResponse(public_origin() + return_to, status_code=303)
+    response = RedirectResponse(destination, status_code=303)
     response.delete_cookie(
         OAUTH_COOKIE,
         path=OAUTH_PATH,
         httponly=True,
-        secure=public_origin().startswith("https:"),
+        secure=destination.scheme == "https",
         samesite="lax",
     )
     issue_session(db, response, user, previous)

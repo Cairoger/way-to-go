@@ -89,11 +89,9 @@ export function PlaceForm({
       const parsed = parseGooglePlaceLink(query.trim());
       setResults([]);
       if (parsed) {
-        if (parsed.name) setName(parsed.name);
-        if (parsed.latitude != null) {
-          setLat(String(parsed.latitude));
-          setLng(String(parsed.longitude));
-        }
+        setName(parsed.name);
+        setLat(String(parsed.latitude ?? ''));
+        setLng(String(parsed.longitude ?? ''));
         setMessage('已帶入連結中的資料，請確認並補充欄位。');
       } else setMessage('連結未包含可辨識的地點，請手動填寫名稱與座標。');
       return;
