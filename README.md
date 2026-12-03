@@ -34,6 +34,8 @@ docker compose up -d --build --wait
 
 在 Google Cloud 建立「網頁應用程式」OAuth 用戶端。將 `http://localhost:3000/api/v1/auth/google/callback` 登記為授權重新導向 URI。在 `.env` 填入 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`，執行 `docker compose up -d api`。正式環境使用相同 callback 路徑搭配實際 HTTPS 網域。來自同一部署的網站、邀請、Cookie 與 WebSocket 使用同一個 `PUBLIC_ORIGIN`。[Google OIDC 文件](https://developers.google.com/identity/openid-connect/openid-connect)
 
+使用預設 Docker Compose 設定時，從 `http://127.0.0.1:3000` 開啟首頁或邀請連結，會先轉到 `http://localhost:3000`，讓登入與 Google 回呼使用同一個網址。
+
 登入使用授權碼、PKCE、state、nonce 與經驗證的 ID token。伺服器僅保存 Session Token 的雜湊。缺少 OIDC 設定時，登入端點會回傳可辨識的 503 錯誤，展示手札與既有邀請仍可使用。
 
 ### 實際體驗多人協作

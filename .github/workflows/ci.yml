@@ -157,6 +157,22 @@ jobs:
           PY
           docker compose config --quiet
           docker compose up -d --build --wait --wait-timeout 150
+      - name: Check the local IP entry opens the configured site
+        run: |
+          curl -fsSL --max-redirs 1 -o /dev/null -w '%{http_code} %{url_effective}\n' \
+            'http://127.0.0.1:3000/?view=examples' | grep -Fx '200 http://localhost:3000/?view=examples'
+      - name: Check the web health probe on the IPv6 loopback origin
+        env:
+          PUBLIC_ORIGIN: "http://[::1]"
+          HTTP_PORT: "80"
+        run: |
+          probe=$(docker compose run --detach --rm --no-deps web)
+          trap 'docker stop "$probe" >/dev/null' EXIT
+          for attempt in {1..30}; do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' "$probe")" = healthy ]; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - name: Prepare isolated travel group
         run: |
           invite=$(docker compose exec -T api python -c 'from seed_demo import seed_demo; print(seed_demo()["url"].split("invite=")[1])')
