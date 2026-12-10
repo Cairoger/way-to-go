@@ -58,6 +58,15 @@ def test_secret_ballots_and_review_after_new_option(owner, guest, trip):
     assert len(reopened["rounds"][0]["options"]) == 2
     assert "results" not in reopened["rounds"][0]
     assert reopened["rounds"][0]["my_choices"] == []
+    rounds = owner.get(listing).json()[0]["rounds"]
+    assert [entry["number"] for entry in rounds] == [2, 1]
+    old_option = rounds[1]["options"][0]["id"]
+    stale_choice = owner.put(
+        path + "/ballot",
+        json={"version": reopened["version"], "ballot_version": 0, "option_ids": [old_option]},
+    )
+    assert stale_choice.status_code == 422 and stale_choice.json()["code"] == "invalid_ballot"
+    assert ballot(owner, reopened, 0).is_success
 
 
 def test_manual_adoption_keeps_item_after_revote(owner, guest, trip):

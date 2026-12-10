@@ -133,8 +133,13 @@ def test_reservation_privacy_and_edits(owner, guest, invitation, trip):
             observer.put(base + "/" + row["id"], json={**payload, "version": 1}).status_code == 403
         )
     assert owner.put(
-        base + "/" + row["id"], json={**payload, "version": 1, "status": "booked"}
+        base + "/" + row["id"],
+        json={**payload, "version": 1, "status": "booked", "segments": payload["segments"][::-1]},
     ).is_success
+    [updated] = owner.get(base).json()
+    assert updated["version"] == 2
+    assert [segment["number"] for segment in updated["segments"]] == ["WT12", "WT10"]
+    assert updated["segments"][1]["passengers"] == leg["passengers"]
     assert owner.request("DELETE", base + "/" + row["id"], json={"version": 1}).status_code == 409
     assert (
         owner.post(
