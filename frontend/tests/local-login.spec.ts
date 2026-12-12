@@ -1,6 +1,8 @@
+// Check how local sign-in affects trip creation and account access when enabled or disabled.
+
 import { expect, test, type Page } from '@playwright/test';
 
-// Keep the mocked API in control across navigation. Live tests exercise the service worker.
+// Block the service worker so Playwright can intercept API calls across page loads.
 test.use({ serviceWorkers: 'block' });
 
 async function mockLocalAuth(page: Page, enabled: boolean) {

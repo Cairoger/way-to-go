@@ -1,3 +1,5 @@
+# API routes share these database connections, session checks, and trip access rules.
+
 import hashlib
 import os
 import re
@@ -15,6 +17,7 @@ from .models import AuditLog, AuthIdentity, LoginSession, Membership, Trip, User
 COOKIE = "wtg_session"
 
 
+# Enable test login only on a local HTTP site with a configured username and password hash.
 def local_test_config() -> tuple[str, bytes, bytes] | None:
     origin = urlparse(public_origin())
     if origin.scheme != "http" or origin.hostname not in {"localhost", "127.0.0.1", "::1"}:
@@ -31,6 +34,7 @@ def local_test_config() -> tuple[str, bytes, bytes] | None:
     return username, bytes.fromhex(match[1]), bytes.fromhex(match[2])
 
 
+# Validate the site address used for login redirects and browser requests.
 @lru_cache
 def public_origin() -> str:
     value = os.getenv("PUBLIC_ORIGIN", "").rstrip("/")
@@ -52,6 +56,7 @@ def public_origin() -> str:
     return value
 
 
+# Reuse one database engine and enable foreign key checks on every SQLite connection.
 @lru_cache
 def get_engine():
     url = os.getenv("DATABASE_URL")
@@ -80,6 +85,7 @@ def make_session() -> Session:
     return sessionmaker(bind=get_engine(), expire_on_commit=False)()
 
 
+# Give each request a database session and close it when the request finishes.
 def get_db():
     with make_session() as db:
         yield db
@@ -96,6 +102,7 @@ def fail(status: int, code: str, message: str) -> NoReturn:
     raise HTTPException(status, {"code": code, "message": message})
 
 
+# Reject expired or revoked sessions and optionally check access to a specific trip.
 def valid_session(
     db: Session, token: str | None, *, trip_id: str | None = None
 ) -> LoginSession | None:
@@ -124,6 +131,7 @@ def valid_session(
     if not result:
         return None
     login, account_type = result
+    # Disabling or renaming the local test account also invalidates its old sessions.
     if account_type == "local_test":
         config = local_test_config()
         if not config or not db.scalar(
@@ -137,6 +145,7 @@ def valid_session(
     return login
 
 
+# Resolve the session cookie before a protected route uses the account.
 def current_user(request: Request, db: DB) -> User:
     login = valid_session(db, request.cookies.get(COOKIE))
     if not login:
@@ -149,7 +158,7 @@ Actor = Annotated[User, Depends(current_user)]
 
 
 def begin_sqlite_write(db: Session) -> None:
-    """Serialize read-then-write decisions where SQLite ignores SELECT FOR UPDATE."""
+    """Reserve the SQLite write lock before reading data that determines an update."""
     if db.get_bind().dialect.name == "sqlite":
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
 
@@ -158,6 +167,8 @@ def trip_recovery_cutoff():
     return utcnow() - timedelta(days=30)
 
 
+# Only current members can open a trip.
+# Recovery requests can also let the owner access a recently deleted trip.
 def require_member(
     db: Session, trip_id: str, user_id: str, *, lock=False, allow_deleted=False
 ) -> Trip:
@@ -195,6 +206,7 @@ def require_owner(
     return trip
 
 
+# Save who changed a trip record in the same transaction as the change.
 def audit(
     db: Session,
     trip_id: str,
@@ -216,6 +228,7 @@ def audit(
     )
 
 
+# Reject an edit if another request has already changed the record.
 def check_version(entity, version: int):
     if entity.version != version:
         fail(409, "VERSION_CONFLICT", "資料已由其他人更新，請重新載入後再修改。")

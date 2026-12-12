@@ -1,8 +1,11 @@
+// Check which details the planner imports from Maps and includes in a printed itinerary.
+
 import { expect, it } from 'vitest';
 import { parseGooglePlaceLink, type Place, type TripDay } from '../components/plannerTypes';
 import { printableDays } from '../components/PlannerTools';
 
 it('parses explicit pin coordinates and leaves unknown short links for manual entry', () => {
+  // The map center and the pin use different coordinates so a mix-up is easy to spot.
   expect(
     parseGooglePlaceLink(
       'https://www.google.com/maps/place/Taipei+101/@2,3,14z/data=!3d25.03!4d121.56',

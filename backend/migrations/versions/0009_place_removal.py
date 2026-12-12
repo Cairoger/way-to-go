@@ -10,10 +10,12 @@ depends_on = None
 
 
 def upgrade():
+    # Mark the place as removed so scheduled activities can still look up its details.
     op.add_column("places", sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True))
 
 
 def downgrade():
+    # The old schema cannot distinguish a removed place from an active one.
     if (
         op.get_bind()
         .execute(sa.text("SELECT 1 FROM places WHERE deleted_at IS NOT NULL LIMIT 1"))

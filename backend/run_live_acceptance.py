@@ -40,6 +40,7 @@ def port():
         return sock.getsockname()[1]
 
 
+# Give each run a temporary SQLite file or its own schema on a local PostgreSQL server.
 @contextmanager
 def isolated_database(root):
     target = os.getenv("E2E_POSTGRES_TEST_URL")
@@ -66,6 +67,7 @@ def isolated_database(root):
         engine.dispose()
 
 
+# Build in a temporary copy of the frontend and reuse the installed dependencies.
 def stage_frontend(stage):
     stage.mkdir()
     for name in ("app", "components", "lib", "public"):
@@ -102,6 +104,7 @@ def stage_frontend(stage):
         (stage / "node_modules").symlink_to(modules, target_is_directory=True)
 
 
+# Stop the server and its child processes together so they release their ports.
 def stop(process):
     if process.poll() is not None:
         return
@@ -116,6 +119,7 @@ def stop(process):
     process.wait(timeout=15)
 
 
+# Register cleanup before waiting for the server to respond to its health check.
 def server(stack, args, cwd, env, log, health):
     output = stack.enter_context(log.open("w", encoding="utf-8"))
     process = subprocess.Popen(
@@ -164,8 +168,7 @@ def main():
     node = shutil.which("node")
     if not node:
         raise RuntimeError("找不到 Node.js。")
-    # Webpack resolves entry points relative to this directory, which must share the
-    # node_modules drive on Windows. Each run owns and removes its isolated directory.
+    # On Windows, Webpack needs the temporary site on the same drive as node_modules.
     with (
         tempfile.TemporaryDirectory(prefix=".waytogo-acceptance-", dir=FRONTEND.parent) as tmp,
         ExitStack() as stack,
@@ -196,6 +199,7 @@ def main():
             "VAPID_PRIVATE_KEY": "",
             "VAPID_SUBJECT": "",
         }
+        # Generate a push key just for this run so tests never need the site's private key.
         if args.push:
             from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -209,7 +213,7 @@ def main():
         subprocess.run(
             [sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True
         )
-        # Run the existing seeder against this run's database, keeping its private URL off stdout.
+        # Capture the demo invitation in memory to keep the private link out of the test log.
         seeded_url = subprocess.check_output(
             [
                 sys.executable,
@@ -257,6 +261,7 @@ def main():
             root / "web.log",
             origin + "/",
         )
+        # Give Safari's native test a way to stop the frontend during the offline check.
         if args.browser == "safari":
             from check_safari import run
 
@@ -287,6 +292,7 @@ def main():
             },
             check=False,
         )
+        # Remove the invitation code before printing a failed test's page details.
         if result.returncode:
             for report in (root / "results").rglob("error-context.md"):
                 context = report.read_text(encoding="utf-8", errors="replace").replace(

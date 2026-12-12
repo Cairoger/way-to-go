@@ -1,3 +1,4 @@
+// Use the same dialog for entering place details and scheduling activities.
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -13,6 +14,7 @@ import {
   type TripDay,
 } from './plannerTypes';
 
+// Route Escape and the close button through the same handler so the planner can release its lock.
 export function PlanningDialog({
   title,
   close,
@@ -63,6 +65,7 @@ function options(labels: Record<string, string>) {
 }
 type SearchResult = { name: string; latitude: number; longitude: number; source: string };
 
+// Add a place from a search result, a map link or manually entered details.
 export function PlaceForm({
   place,
   tripId,
@@ -83,6 +86,7 @@ export function PlaceForm({
   const [results, setResults] = useState<SearchResult[]>([]);
   const [looking, setLooking] = useState(false);
   const [message, setMessage] = useState('');
+  // Read pasted map links locally and send only text searches to the server.
   async function search(event: FormEvent) {
     event.preventDefault();
     if (/^https?:\/\//i.test(query.trim())) {
@@ -111,6 +115,7 @@ export function PlaceForm({
       setLooking(false);
     }
   }
+  // Split tags at common comma variants and keep empty coordinates distinct from zero.
   function submit(event: FormEvent<HTMLFormElement>) {
     const v = valuesOf(event);
     void save({
@@ -295,6 +300,7 @@ export function PlaceForm({
 function clockMinute(clock: string) {
   return Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 }
+// Use the current activity or a selected place to fill in the first draft of the schedule.
 export function ItemForm({
   item,
   initialPlace,
@@ -320,6 +326,8 @@ export function ItemForm({
   const [start, setStart] = useState(item?.start_time ?? '');
   const [end, setEnd] = useState(item?.end_time ?? '');
   const [duration, setDuration] = useState(String(item?.duration ?? ''));
+  // Check for overlap only on the chosen day and with matching time zone settings.
+  // Activities can start at the exact minute another one ends.
   const startMin = clockMinute(start);
   const endMin = end ? clockMinute(end) : startMin + (Number(duration) || 1);
   const overlapping =

@@ -1,3 +1,6 @@
+# Check how members' availability shapes date suggestions and the existing itinerary.
+
+
 def test_single_dates_ranges_overlap_and_active_members(owner, guest, trip):
     path = f"/api/v1/trips/{trip['id']}/availability"
     owner_mark = {"start_date": "2027-02-01", "end_date": "2027-02-05", "status": "yes"}
@@ -53,6 +56,7 @@ def test_apply_dates_preserves_scheduled_items_and_versions(owner, guest, trip):
     assert owner.patch(path, json=proposed).status_code == 409
     before = guest.get(path + "/days").json()
     assert before[0]["date"] == proposed["start_date"]
+    # Shorten the trip to one day while the third day still has a scheduled activity.
     proposed.update(start_date="2027-02-10", end_date="2027-02-10", version=saved["version"])
     assert owner.patch(path, json=proposed).is_success
     after = guest.get(path + "/days").json()
@@ -64,6 +68,7 @@ def test_apply_dates_preserves_scheduled_items_and_versions(owner, guest, trip):
 
 def test_adjacent_intervals_merge_only_for_same_members(owner, guest, trip):
     path = f"/api/v1/trips/{trip['id']}/availability"
+    # All three dates have one yes vote, but a different person is free on the last day.
     for day in ["2027-07-01", "2027-07-02"]:
         assert owner.post(path, json={"start_date": day, "status": "yes"}).is_success
     assert guest.post(path, json={"start_date": "2027-07-03", "status": "yes"}).is_success

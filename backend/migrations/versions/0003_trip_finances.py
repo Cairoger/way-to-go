@@ -10,6 +10,7 @@ depends_on = None
 
 
 def upgrade():
+    # Store budgets in the smallest currency unit to avoid rounding fractional amounts.
     op.create_table(
         "budgets",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -25,6 +26,7 @@ def upgrade():
         sa.UniqueConstraint("trip_id", "scope", "target"),
     )
     op.create_index(op.f("ix_budgets_trip_id"), "budgets", ["trip_id"], unique=False)
+    # Keep the rate used for each conversion so later rate changes leave past expenses intact.
     op.create_table(
         "exchange_rate_snapshots",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -54,6 +56,7 @@ def upgrade():
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("trip_id"),
     )
+    # Record transfers between members separately from purchases.
     op.create_table(
         "settlements",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -112,6 +115,7 @@ def upgrade():
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_expenses_trip_id"), "expenses", ["trip_id"], unique=False)
+    # Separate who paid from who owes a share so one member can pay for others.
     op.create_table(
         "expense_payers",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -152,6 +156,7 @@ def upgrade():
 
 
 def downgrade():
+    # Drop payment and split records before the expenses they refer to.
     op.drop_index(op.f("ix_expense_splits_expense_id"), table_name="expense_splits")
     op.drop_table("expense_splits")
     op.drop_index(op.f("ix_expense_payers_expense_id"), table_name="expense_payers")

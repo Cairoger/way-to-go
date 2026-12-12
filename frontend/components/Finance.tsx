@@ -1,3 +1,4 @@
+// Show trip spending, budgets, outstanding balances and suggested repayments together.
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
@@ -43,6 +44,7 @@ export default function Finance({ trip, userId, refresh, onChange, setError }: P
   const [formError, setFormError] = useState('');
   const last = useRef({ key: '', body: '' });
   const root = '/trips/' + trip.id;
+  // Reload the amounts and balances together after local edits or updates from other members.
   useEffect(() => {
     let active = true;
     api<FinanceState>(root + '/finance')
@@ -64,6 +66,7 @@ export default function Finance({ trip, userId, refresh, onChange, setError }: P
     last.current = { key: '', body: '' };
     setDialog(next);
   }
+  // Reuse the request ID when the same form retries an unchanged expense, budget or repayment.
   const save: Save = async (path, method, payload) => {
     let body = payload;
     if (method === 'POST' && payload) {
@@ -81,6 +84,7 @@ export default function Finance({ trip, userId, refresh, onChange, setError }: P
       onChange();
     } catch (err) {
       setFormError(errorText(err));
+      // Reload the totals on a conflict while keeping the form open for corrections.
       if (err instanceof ApiError && err.status === 409) setTick((n) => n + 1);
       if (err instanceof ApiError && [401, 403].includes(err.status)) setError(errorText(err));
     } finally {

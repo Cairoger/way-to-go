@@ -1,3 +1,4 @@
+# Keep credentials, local data, dependencies and generated files out of commits.
 .DS_Store
 .env
 .env.*

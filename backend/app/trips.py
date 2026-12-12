@@ -1,3 +1,5 @@
+# These routes manage trip details, membership, ownership, and invitation links.
+
 import base64
 import io
 import secrets
@@ -50,6 +52,7 @@ class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# An edit can omit trip details, but only the start and end dates can be cleared with null.
 class TripFields(Payload):
     title: NonemptyTitle | None = None
     description: str | None = Field(default=None, max_length=5000)
@@ -101,6 +104,7 @@ class Guest(Accept):
     nickname: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
+# Identify the original creator even after ownership changes, then count members, places, and days.
 def summary(db: Session, trip: Trip):
     first_actor = (
         select(AuditLog.actor_id)
@@ -160,6 +164,7 @@ def summary(db: Session, trip: Trip):
     }
 
 
+# Add days to cover the requested length and dates without deleting existing plans.
 def extend_days(db: Session, trip: Trip, requested: int | None):
     count = db.scalar(select(func.max(TripDay.day_number)).where(TripDay.trip_id == trip.id)) or 0
     if trip.start_date and trip.end_date:
@@ -175,6 +180,7 @@ def extend_days(db: Session, trip: Trip, requested: int | None):
         db.add(TripDay(trip_id=trip.id, day_number=number))
 
 
+# Include deleted trips only for owners who still have time to restore them.
 @router.get("/trips")
 def list_trips(db: DB, user: Actor):
     cutoff = trip_recovery_cutoff()
@@ -194,6 +200,8 @@ def list_trips(db: DB, user: Actor):
     return [summary(db, trip) for trip in rows]
 
 
+# Create the trip, owner membership, and initial days together.
+# A matching key and payload return the trip's current summary only if the user still has access.
 @router.post("/trips", status_code=201)
 def create_trip(
     payload: NewTrip,
@@ -256,6 +264,7 @@ async def save_trip(db: Session, trip: Trip, user: User, action: str):
     return summary(db, trip)
 
 
+# Recheck local activity times in case the new trip dates cross a daylight saving change.
 @router.patch("/trips/{trip_id}")
 async def edit_trip(trip_id: str, payload: EditTrip, db: DB, user: Actor):
     trip = require_owner(db, trip_id, user.id, lock=True)
@@ -273,6 +282,7 @@ async def edit_trip(trip_id: str, payload: EditTrip, db: DB, user: Actor):
     return await save_trip(db, trip, user, "update")
 
 
+# Owners can toggle the archive flag while keeping the trip and its members intact.
 @router.post("/trips/{trip_id}/archive")
 async def archive_trip(trip_id: str, payload: Archive, db: DB, user: Actor):
     trip = require_owner(db, trip_id, user.id, lock=True)
@@ -281,6 +291,7 @@ async def archive_trip(trip_id: str, payload: Archive, db: DB, user: Actor):
     return await save_trip(db, trip, user, "archive" if payload.archived else "unarchive")
 
 
+# Record when the owner removed the trip so it can be recovered for 30 days.
 @router.delete("/trips/{trip_id}")
 async def remove_trip(trip_id: str, version: Annotated[int, Query(ge=1)], db: DB, user: Actor):
     trip = require_owner(db, trip_id, user.id, lock=True)
@@ -289,6 +300,7 @@ async def remove_trip(trip_id: str, version: Annotated[int, Query(ge=1)], db: DB
     return await save_trip(db, trip, user, "remove")
 
 
+# Check the recovery window and trip version before restoring access.
 @router.post("/trips/{trip_id}/restore")
 async def restore_trip(trip_id: str, payload: Version, db: DB, user: Actor):
     trip = require_owner(db, trip_id, user.id, lock=True, allow_deleted=True)
@@ -297,6 +309,7 @@ async def restore_trip(trip_id: str, payload: Version, db: DB, user: Actor):
     return await save_trip(db, trip, user, "restore")
 
 
+# List current members in joining order without exposing their email addresses.
 @router.get("/trips/{trip_id}/members")
 def list_members(trip_id: str, db: DB, user: Actor):
     require_member(db, trip_id, user.id)
@@ -317,6 +330,7 @@ def list_members(trip_id: str, db: DB, user: Actor):
     ]
 
 
+# Update both membership roles and the trip's owner in one transaction.
 @router.post("/trips/{trip_id}/transfer")
 async def transfer(trip_id: str, payload: Transfer, db: DB, user: Actor):
     trip = require_owner(db, trip_id, user.id, lock=True)
@@ -340,6 +354,7 @@ async def transfer(trip_id: str, payload: Transfer, db: DB, user: Actor):
     return await save_trip(db, trip, user, "owner_transfer")
 
 
+# When a member leaves, the owner takes over editing their places, activities and polls.
 @router.delete("/trips/{trip_id}/members/{member_id}", status_code=204)
 async def remove_member(trip_id: str, member_id: str, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id, lock=True)
@@ -375,6 +390,7 @@ def invite_metadata(invite: Invitation):
     }
 
 
+# Show the owner which invitations have expired or been revoked without returning codes.
 @router.get("/trips/{trip_id}/invitations")
 def invitations(trip_id: str, db: DB, user: Actor):
     require_owner(db, trip_id, user.id)
@@ -388,6 +404,7 @@ def invitations(trip_id: str, db: DB, user: Actor):
     ]
 
 
+# Create a time-limited invitation and return its code, link, and QR image.
 @router.post("/trips/{trip_id}/invitations", status_code=201)
 def invite(
     trip_id: str,
@@ -424,6 +441,7 @@ def invite(
     except IntegrityError:
         db.rollback()
         require_owner(db, trip_id, user.id)
+        # After a conflict, only look up the saved invitation and ignore any new key.
         winner, _ = creation_request(db, Invitation, user.id, trip_id, idempotency_key, payload)
         if winner is None:
             raise
@@ -431,6 +449,7 @@ def invite(
     return issued_invitation(invitation, code)
 
 
+# On a retry, return the code only if it is still valid and matches the original hash.
 def replay_invitation(db, invitation):
     if invitation.revoked_at or as_utc(invitation.expires_at) <= utcnow():
         fail(410, "INVITATION_ENDED", "這次邀請已失效，請建立新的邀請。")
@@ -453,6 +472,7 @@ def issued_invitation(invitation, code):
     }
 
 
+# Block future joins through this invitation while leaving current memberships intact.
 @router.delete("/trips/{trip_id}/invitations/{invite_id}", status_code=204)
 def revoke(trip_id: str, invite_id: str, db: DB, user: Actor):
     require_owner(db, trip_id, user.id, lock=True)
@@ -466,6 +486,7 @@ def revoke(trip_id: str, invite_id: str, db: DB, user: Actor):
     db.commit()
 
 
+# Trim and uppercase the invitation code before comparing its hash with the stored one.
 def invited_trip(db: Session, code: str):
     hashed = digest(code.strip().upper())
     trip = db.scalar(
@@ -474,7 +495,7 @@ def invited_trip(db: Session, code: str):
         .where(Invitation.token_hash == hashed)
         .with_for_update(of=Trip)
     )
-    # Re-check after acquiring the trip lock, shared with revoke and archive.
+    # Check again under the trip lock in case the owner revoked the invitation while we waited.
     active = db.scalar(
         select(Invitation.id).where(
             Invitation.token_hash == hashed,
@@ -491,6 +512,7 @@ def invited_trip(db: Session, code: str):
     return trip
 
 
+# Reuse a former member's record when they rejoin through an invitation.
 def join(db: Session, trip: Trip, user: User):
     member = db.scalar(
         select(Membership).where(Membership.trip_id == trip.id, Membership.user_id == user.id)
@@ -508,6 +530,7 @@ def join(db: Session, trip: Trip, user: User):
     audit(db, trip.id, user.id, "membership", member.id, "join")
 
 
+# Create a guest only when the browser has no active session.
 @router.post("/auth/guest")
 async def guest(payload: Guest, request: Request, response: Response, db: DB):
     login = valid_session(db, request.cookies.get(COOKIE))
@@ -525,6 +548,7 @@ async def guest(payload: Guest, request: Request, response: Response, db: DB):
     return {**summary(db, trip), "joined_user_id": user.id}
 
 
+# Recheck the signed-in account and invitation before adding the member.
 @router.post("/invitations/accept")
 async def accept(payload: Accept, request: Request, db: DB, user: Actor):
     user = locked_joiner(db, user.id, request)
@@ -536,7 +560,7 @@ async def accept(payload: Accept, request: Request, db: DB, user: Actor):
 
 
 def locked_joiner(db: Session, user_id: str, request: Request):
-    # Match the user → trip lock order used for an authenticated guest account merge.
+    # Lock the user before the trip so joining and merging take locks in the same order.
     user = db.scalar(select(User).where(User.id == user_id).with_for_update())
     if not valid_session(db, request.cookies.get(COOKIE)):
         fail(401, "SESSION_REQUIRED", "原本的瀏覽器身分已失效，請重新加入。")

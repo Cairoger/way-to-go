@@ -22,7 +22,8 @@ def replace_mode_check(expanded: bool):
         op.drop_constraint(old_name, "poll_rounds", type_="check")
         op.create_check_constraint(new_name, "poll_rounds", expr)
         return
-    # SQLite must rebuild this FK parent. Keep its existing options, ballots and kind check.
+    # Rebuild the SQLite table without removing the options and votes linked to each round.
+    # Restore both rules for the poll type and voting mode.
     with op.get_context().autocommit_block():
         db.exec_driver_sql("PRAGMA foreign_keys=OFF")
         db.exec_driver_sql("BEGIN IMMEDIATE")
@@ -44,6 +45,7 @@ def replace_mode_check(expanded: bool):
 
 
 def upgrade():
+    # Add optional scores and ranks so existing single and multiple choices remain valid.
     replace_mode_check(True)
     op.add_column(
         "ballot_choices",
@@ -84,6 +86,7 @@ def upgrade():
 
 
 def downgrade():
+    # Reject a downgrade if it would lose dates or leave polls in an unsupported mode.
     db = op.get_bind()
     if db.scalar(
         sa.text("SELECT 1 FROM poll_rounds WHERE mode IN ('rating','ranked') LIMIT 1")

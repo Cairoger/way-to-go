@@ -1,3 +1,4 @@
+// Show mentions, open the original comments and manage push settings for the account and device.
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, Check, MessageCircle } from 'lucide-react';
@@ -29,6 +30,7 @@ function supported() {
 function keyBytes(value: string) {
   return Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 }
+// Limit how long the interface waits for the browser’s push service.
 async function waitForPushService<T>(request: Promise<T>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -52,6 +54,7 @@ export default function NoticeCenter({
     [device, setDevice] = useState(false);
   const serial = useRef(0);
   const targetedNotice = useRef<string | null>(null);
+  // Only the latest inbox request can update the list or report an error.
   const load = useCallback(async () => {
     const id = ++serial.current;
     try {
@@ -64,6 +67,7 @@ export default function NoticeCenter({
       if (id === serial.current) setError(errorText(e));
     }
   }, []);
+  // Read the notification link once and refresh the inbox when the tab becomes visible.
   useEffect(() => {
     const url = new URL(location.href);
     if (url.searchParams.has('notifications')) {
@@ -88,6 +92,7 @@ export default function NoticeCenter({
       window.removeEventListener('waytogo-notices', load);
     };
   }, [load]);
+  // Follow a push link only if the notification appears in the current account’s inbox.
   useEffect(() => {
     if (!data || !targetedNotice.current) return;
     const item = data.items.find((entry) => entry.id === targetedNotice.current);
@@ -138,6 +143,7 @@ export default function NoticeCenter({
       version: data!.preferences.version,
     });
   }
+  // Request permission and register this browser with the server before enabling push.
   async function enablePush() {
     if (!data?.preferences.public_key || !supported()) return;
     if ((await Notification.requestPermission()) !== 'granted')
@@ -154,6 +160,7 @@ export default function NoticeCenter({
       );
     let sub = await waitForPushService(registration.pushManager.getSubscription());
     const current = sub?.options.applicationServerKey;
+    // Replace a subscription created with a different server key.
     if (sub && (!current || new Uint8Array(current).join() !== key.join())) {
       await waitForPushService(sub.unsubscribe());
       sub = null;
@@ -163,6 +170,7 @@ export default function NoticeCenter({
       await api('/notifications/device', 'PUT', { endpoint: sub.endpoint });
     } catch (error) {
       if (!(error instanceof ApiError) || error.code !== 'DEVICE_IN_USE') throw error;
+      // Get a new subscription if another account already uses this endpoint.
       await waitForPushService(sub.unsubscribe());
       sub = await subscribe();
       await api('/notifications/device', 'PUT', { endpoint: sub.endpoint });
@@ -170,6 +178,8 @@ export default function NoticeCenter({
     await updatePref(data.preferences.mentions, true);
     setDevice(true);
   }
+  // Turning off push pauses alerts on all devices signed in to this account.
+  // Only this session's registration and this browser's subscription are removed.
   async function disablePush() {
     await updatePref(data!.preferences.mentions, false);
     await api('/notifications/device', 'DELETE');

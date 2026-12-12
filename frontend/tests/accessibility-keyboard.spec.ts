@@ -1,3 +1,5 @@
+// Follow keyboard focus through sign-in, trip filters and day selection at two screen sizes.
+
 import { expect } from '@playwright/test';
 import { test } from './keyboard-browser';
 
@@ -24,6 +26,7 @@ test('鍵盤可跳至主要內容、操作登入對話框，關閉後回到原�
     await expect(dialog).toHaveAccessibleName(/登入/);
     const response = await capability;
     const localEnabled = response.ok() && (await response.json()).enabled === true;
+    // The last button in the focus loop depends on whether local sign-in is available.
     const last = dialog.getByRole('button', {
       name: localEnabled ? '使用測試帳號登入' : '我有邀請碼',
     });

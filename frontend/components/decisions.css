@@ -1,3 +1,4 @@
+/* Share form and feedback styles across polls, date coordination and discussions. */
 .dc-root {
   --dc-ink: #243b35;
   --dc-muted: #53665f;
@@ -151,6 +152,7 @@
   color: #525b56;
   background: #eff1ef;
 }
+/* Highlight the whole choice when its radio button or checkbox is selected. */
 .dc-choices {
   display: grid;
   gap: 8px;
@@ -223,6 +225,7 @@
   background: #e7f3e9;
   color: #24543b;
 }
+/* Show each result beside its label and give the progress bar the full row below. */
 .dc-results {
   display: grid;
   gap: 12px;
@@ -265,6 +268,7 @@
 .dc-author small {
   display: block;
 }
+/* Separate quoted replies from new comments and preserve the writer's line breaks. */
 .dc-comment blockquote {
   border-left: 3px solid #a4c7ad;
   color: var(--dc-muted);
@@ -278,6 +282,7 @@
   overflow-wrap: anywhere;
   margin: 14px 0;
 }
+/* Keep extra labels available to screen readers without taking up space in the layout. */
 .dc-sr {
   position: absolute;
   width: 1px;
@@ -309,6 +314,7 @@
   display: block;
   margin-top: 4px;
 }
+/* Keep the ranking and rating controls next to the option they change. */
 .dc-ranked {
   display: grid;
   gap: 8px;

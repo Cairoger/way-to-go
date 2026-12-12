@@ -1,3 +1,5 @@
+# Check when local test login is available and how repeated sign-ins affect sessions.
+
 import hashlib
 import secrets
 from concurrent.futures import ThreadPoolExecutor
@@ -36,7 +38,7 @@ def browser():
 
 
 def test_local_auth_is_private_stable_and_can_own_trips(local_config, monkeypatch):
-    # A matching nickname on a Google user cannot be used to claim their account.
+    # Give the Google account the same name to check that the two accounts stay separate.
     with make_session() as db:
         other = User(account_type="google", nickname=local_config["username"])
         db.add(other)

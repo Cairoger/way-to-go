@@ -1,6 +1,7 @@
--- Synthetic fixtures for the disposable PostgreSQL CI service only.
+-- Add sample data only to the temporary PostgreSQL database used by CI.
 \set ON_ERROR_STOP on
 BEGIN;
+-- Use the same numbered IDs as the API checks in the CI workflow.
 CREATE FUNCTION pg_temp.fixture_id(n integer) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$
     SELECT '70570000-0000-4000-8000-' || lpad(n::text, 12, '0')
@@ -25,6 +26,7 @@ INSERT INTO itinerary_items
 VALUES
     (pg_temp.fixture_id(21), pg_temp.fixture_id(10), pg_temp.fixture_id(20),
      pg_temp.fixture_id(2), pg_temp.fixture_id(2), 'Museum visit', 'custom', 0, '', 1);
+-- Keep one private image active and one text file in the recycle bin to test both states.
 WITH documents (n, name, mime, payload, preview, removed_at) AS (VALUES
     (31, 'museum.png', 'image/png',
      decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4R8AAAAASUVORK5CYII=', 'base64'),
@@ -38,6 +40,7 @@ SELECT pg_temp.fixture_id(n), pg_temp.fixture_id(10), pg_temp.fixture_id(2), nam
        'Restore fixture', octet_length(payload), true, payload, preview,
        CASE WHEN removed_at IS NULL THEN 1 ELSE 2 END, '2026-01-01T00:00Z', removed_at
 FROM documents;
+-- Give the third user access to both files and leave the organizer off the reader list.
 INSERT INTO file_permissions (id, file_id, user_id) VALUES
     (pg_temp.fixture_id(41), pg_temp.fixture_id(31), pg_temp.fixture_id(3)),
     (pg_temp.fixture_id(42), pg_temp.fixture_id(32), pg_temp.fixture_id(3));

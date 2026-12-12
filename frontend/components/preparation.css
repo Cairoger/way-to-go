@@ -1,3 +1,4 @@
+/* Use consistent cards and status controls for tasks and reservations. */
 .prep-root {
   margin-top: 12px;
 }
@@ -91,6 +92,7 @@
   background: #ecf0e5;
   border-radius: 5px;
 }
+/* Group passenger fields by flight segment so travelers can edit each leg separately. */
 .prep-segment {
   border: 1px solid var(--line);
   border-radius: 8px;

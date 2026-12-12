@@ -1,3 +1,4 @@
+// Show who is online and let the owner manage members, ownership and invitations.
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Link2, UserRound, Users, ShieldCheck, Mail } from 'lucide-react';
@@ -36,6 +37,7 @@ export default function Members({
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState('');
   const path = '/trips/' + trip.id;
+  // Keep the request key if a failed connection leaves the invitation status unknown.
   const inviteAttempt = useRef<{ key: string; days: number } | null>(null);
   useEffect(() => {
     let live = true;
@@ -62,6 +64,7 @@ export default function Members({
       setPending(false);
     }
   }
+  // Revoking a link prevents new joins and leaves existing members in the trip.
   async function revoke(i: Invite) {
     if (!window.confirm('撤銷此邀請？已加入的旅伴會保有權限。')) return;
     await run(async () => {

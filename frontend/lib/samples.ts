@@ -1,5 +1,7 @@
+// These read-only example trips let visitors explore the planner without signing in.
 import type { Trip } from './trips';
 
+// Each stop lists the time, place name and a short note in display order.
 type Stop = [string, string, string];
 type Sample = { trip: Trip; travellers: string[]; days: { title: string; stops: Stop[] }[] };
 function trip(

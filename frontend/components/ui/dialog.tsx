@@ -1,3 +1,4 @@
+// Open a shared dialog with a title, an optional description and a close button.
 'use client';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -13,6 +14,7 @@ export function Modal({
   children: ReactNode;
   onClose: () => void;
 }) {
+  // Return focus to the original control only if it still exists and focus fell back to the page.
   const opener = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root

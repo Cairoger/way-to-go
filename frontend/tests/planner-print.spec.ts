@@ -1,6 +1,8 @@
+// Check that the print preview contains only selected days and leaves out private notes.
+
 import { expect, test } from '@playwright/test';
 
-// The mocked itinerary must also intercept requests after the PWA registers its worker.
+// Block the service worker so all itinerary requests reach the test routes.
 test.use({ serviceWorkers: 'block' });
 
 test('列印指定行程日並排除私人資料', async ({ page, browserName }) => {

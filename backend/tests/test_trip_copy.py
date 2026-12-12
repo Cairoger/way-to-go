@@ -1,3 +1,5 @@
+# Check that a trip copy keeps the plan while leaving private details with the original.
+
 from sqlalchemy import select
 
 from app.availability_models import AvailabilityEntry
@@ -59,6 +61,7 @@ def test_copy_planning_snapshot_to_own_trip_only(owner, guest, trip):
         },
     ).is_success
     with make_session() as db:
+        # Switch the guest to an account that can own the copy without owning the original trip.
         db.get(User, guest_id).account_type = "google"
         db.get(Candidate, old_place["candidate_id"]).removed_at = utcnow()
         db.get(Candidate, unused["candidate_id"]).removed_at = utcnow()
@@ -114,6 +117,7 @@ def test_copy_planning_snapshot_to_own_trip_only(owner, guest, trip):
     assert {p["name"] for p in places} == {"河岸", "美術館"}
     assert all(p["created_by"] == p["editable_by"] == guest_id for p in places)
     assert all(p["id"] not in {kept_place["id"], old_place["id"]} for p in places)
+    # Both days should point to one new copy of the place removed from the candidate list.
     retained = next(p for p in places if p["name"] == "河岸")
     assert not retained["candidate"] and retained["tags"] == ["散步"]
     new_days = guest.get(destination + "/days").json()
@@ -159,6 +163,7 @@ def test_copy_linked_travel_arrangements_without_private_booking_or_assignees(ow
         json={"item_id": item, "title": "確認接駁車", "assignees": [trip["owner_id"]]},
     ).is_success
     dest = "/api/v1/trips/" + owner.post(base + "/copy", json={}).json()["id"]
+    # The copied booking and task link to the new activity with no guests or assignees.
     cloned_item = owner.get(dest + "/days").json()[0]["items"][0]["id"]
     booking = owner.get(dest + "/bookings").json()[0]
     task = owner.get(dest + "/tasks").json()[0]

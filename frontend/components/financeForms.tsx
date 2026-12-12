@@ -1,3 +1,4 @@
+// Collect trip expenses, shared and personal budgets, and repayments between members.
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
@@ -18,6 +19,7 @@ function localToday() {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+// Track what each person paid separately from the share they owe.
 export function ExpenseForm({
   tripId,
   state,
@@ -42,6 +44,7 @@ export function ExpenseForm({
   const [mode, setMode] = useState<Expense['split_mode']>(expense?.split_mode ?? 'equal');
   const [total, setTotal] = useState(expense?.amount ?? '');
   const [payers, setPayers] = useState<Record<string, string>>(expense?.payers ?? { [userId]: '' });
+  // New expenses start with equal shares for all active members.
   const [splits, setSplits] = useState<Record<string, string>>(() =>
     expense
       ? Object.fromEntries(
@@ -66,6 +69,7 @@ export function ExpenseForm({
     else delete next[who];
     return next;
   }
+  // Ignore a late exchange rate if the user changed currencies or requested a newer rate.
   async function fetchRate() {
     const request = ++lookup.current;
     setLoadingRate(true);
@@ -82,6 +86,7 @@ export function ExpenseForm({
       if (request === lookup.current) setLoadingRate(false);
     }
   }
+  // Give everyone a weight of one for equal splits or use the amounts or ratios entered.
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -321,6 +326,7 @@ export function ExpenseForm({
   );
 }
 
+// Choose the budget scope at creation and edit only the amount afterward.
 export function BudgetForm({
   state,
   owner,
@@ -397,6 +403,7 @@ export function BudgetForm({
   );
 }
 
+// Keep the original balance version so the server can detect a repayment based on old figures.
 export function RepaymentForm({
   state,
   transfer,

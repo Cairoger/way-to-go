@@ -1,3 +1,4 @@
+// The trip list and detail views share these account types, trip fields and display rules.
 export type Status = 'planning' | 'confirmed' | 'traveling' | 'completed';
 export type User = {
   id: string;
@@ -12,6 +13,7 @@ export const accountLabels: Record<User['account_type'], string> = {
   guest: '訪客帳號',
   local_test: '本機測試帳號',
 };
+// Only Google and local test accounts can create trips.
 export function canCreateTrip(user: User | null) {
   return user?.account_type === 'google' || user?.account_type === 'local_test';
 }
@@ -48,6 +50,7 @@ export const covers = [
   { id: 'tainan', name: '南國街景', path: '/art/tainan.webp' },
   { id: 'valley', name: '山谷小徑', path: '/art/valley.webp' },
 ];
+// Use the trip ID to pick a consistent fallback when no cover is available.
 export function coverFor(trip: Trip) {
   const custom = covers.find((c) => c.id === trip.cover || c.path === trip.cover);
   if (custom) return custom.path;
@@ -64,6 +67,7 @@ export function formatDates(start: string | null, end: string | null) {
     (end.slice(0, 4) === start.slice(0, 4) ? end.slice(5) : end).replaceAll('-', '.')
   );
 }
+// Search titles and destinations within the selected folder and trip status.
 export function matchingTrips(trips: Trip[], area: string, filter: string, query: string) {
   const needle = query.trim().toLocaleLowerCase();
   return trips.filter(

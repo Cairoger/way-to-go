@@ -1,3 +1,4 @@
+// The API client reports network and server failures through the same error type.
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -8,6 +9,7 @@ export class ApiError extends Error {
     super(message);
   }
 }
+// Send JSON with the current session and treat a 204 response as a successful empty result.
 export async function api<T>(
   path: string,
   method = 'GET',
@@ -19,6 +21,8 @@ export async function api<T>(
     'X-Requested-With': 'WayToGo',
   };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // Each POST gets a new key by default, so callers must save and reuse the key for retries.
+  // Only endpoints that check the key can recognize a repeated request.
   if (method === 'POST') headers['Idempotency-Key'] = idempotencyKey ?? crypto.randomUUID();
   let response: Response;
   try {

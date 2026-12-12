@@ -1,3 +1,4 @@
+// The workspace connects the signed-in account, trip list and active trip to browser navigation.
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Drawer from '@radix-ui/react-dialog';
@@ -59,6 +60,7 @@ type Dialog = 'login' | 'login-create' | 'join' | 'create' | 'settings' | 'help'
 const mobileSidebarQuery = '(max-width: 880px)';
 const initialRoute: Route = { area: 'home', trip: '', sample: false };
 const areas = { home: '旅程總覽', archive: '已封存', trash: '回收區', examples: '示範旅程' };
+// Read links to saved trips, examples and individual comments from the URL.
 const readRoute = (): Route => {
   const p = new URLSearchParams(location.search);
   const view = p.get('view') || 'home';
@@ -79,6 +81,7 @@ function StatusBadge({ trip }: { trip: Trip }) {
     </span>
   );
 }
+// A card opens the trip unless it is in the trash, where the same button restores it.
 function TripCard({
   trip,
   sample,
@@ -174,6 +177,7 @@ export default function Workspace() {
       : desktopSidebar.current?.querySelector('button');
     target?.focus();
   }, []);
+  // Check the account before loading trips and ignore responses from older requests.
   const reload = useCallback(async (onAccount?: (account: User) => void) => {
     const request = ++reloadId.current;
     let me: User | null = null;
@@ -184,6 +188,7 @@ export default function Workspace() {
       me = account;
       if (request !== reloadId.current) return null;
       syncOfflineAccount(account.id);
+      // Clear the previous account’s trips before showing the new account.
       if (tripsOwner.current !== account.id) {
         setTrips([]);
         tripsOwner.current = account.id;
@@ -223,6 +228,7 @@ export default function Workspace() {
       if (request === reloadId.current) setLoading(false);
     }
   }, []);
+  // Save the new view in browser history and reset filters from the previous view.
   const navigate = useCallback((r: Route) => {
     const p = new URLSearchParams();
     if (r.area !== 'home') p.set('view', r.area);
@@ -252,6 +258,7 @@ export default function Workspace() {
       ),
     [],
   );
+  // On first load, handle invitation links and login errors before refreshing the account.
   useEffect(() => {
     setDate(
       new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).format(
@@ -280,10 +287,12 @@ export default function Workspace() {
     };
     window.addEventListener('popstate', pop);
     void reload();
+    // Register the service worker only in production to support offline reading.
     if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator)
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     return () => window.removeEventListener('popstate', pop);
   }, [reload]);
+  // Resume trip creation after login unless an invitation takes priority.
   useEffect(() => {
     if (!canCreateTrip(user ?? null)) return;
     const params = new URLSearchParams(location.search);
@@ -315,7 +324,7 @@ export default function Workspace() {
   }, [dialog, focusNavigation]);
   function openFromSidebar(next: Dialog) {
     if (sidebar) {
-      // Restore focus to the mobile trigger before the next dialog records its opener.
+      // Let the menu return focus to its button before the next dialog opens.
       dialogFromSidebar.current = next;
       setSidebar(false);
     } else {
@@ -337,10 +346,11 @@ export default function Workspace() {
   const create = () => setDialog(canCreateTrip(user ?? null) ? 'create' : 'login-create');
   const openSavedTrip = (t: Trip) => {
     update(t);
-    // A list request started before this save can still return its old snapshot.
+    // Refresh again if a pending request might return the list from before this save.
     if (loading) void reload();
     navigate({ area: 'home', trip: t.id, sample: false });
   };
+  // Open the joined trip only if the same account is still signed in.
   const joined = (trip: Trip, joinedUserId: string) => {
     setDialog(null);
     setInvite('');

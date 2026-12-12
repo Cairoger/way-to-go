@@ -1,3 +1,4 @@
+// Show an example itinerary or open a shared trip with live updates across its tabs.
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import {
@@ -38,6 +39,7 @@ import { Button } from './ui/button';
 import Members from './Members';
 import OfflineTrip from './OfflineTrip';
 import { forgetOfflineTrip } from '../lib/offlineTrips';
+// Load the larger trip tools as their tabs are opened.
 const Planner = dynamic(() => import('./Planner'), {
   ssr: false,
   loading: () => <p role="status">讀取行程中…</p>,
@@ -101,6 +103,7 @@ export default function TripDetail({
   const changed = useCallback(() => setRefresh((n) => n + 1), []);
   const metadataChanged = useCallback(() => setMetadataVersion((n) => n + 1), []);
   const owner = user?.id === trip.owner_id;
+  // Refresh trip details and membership together and remove the offline copy if access ends.
   useEffect(() => {
     if (sample || !user) return;
     let live = true;
@@ -131,6 +134,7 @@ export default function TripDetail({
       refreshTimer: ReturnType<typeof setTimeout> | undefined,
       delay = 700;
     const pending = new Set<string>();
+    // Group nearby updates so a burst of edits causes just one refresh per affected area.
     const invalidate = (type: string) => {
       pending.add(type);
       if (refreshTimer !== undefined) return;
@@ -143,6 +147,7 @@ export default function TripDetail({
         else setDiscussionVersion((n) => n + 1);
       }, 30);
     };
+    // Refresh on every connection to catch edits missed while the socket was closed.
     const connect = () => {
       if (!active) return;
       socket = new WebSocket(
@@ -171,6 +176,7 @@ export default function TripDetail({
       socket.onclose = (e) => {
         if (!active) return;
         setOnline([]);
+        // Stop retrying when access ends and increase the delay after other disconnects.
         if ([4401, 4403, 4404, 1008].includes(e.code)) {
           forgetOfflineTrip(trip.id);
           setError('此旅程的存取權已結束。');
@@ -193,6 +199,7 @@ export default function TripDetail({
       }
     };
   }, [trip.id, sample, user, changed, metadataChanged, onExit, setError]);
+  // Send the version the user saw when moving a trip to the archive, overview or trash.
   async function lifecycle(action: 'archive' | 'delete') {
     if (
       !window.confirm(
@@ -216,6 +223,7 @@ export default function TripDetail({
       setError(errorText(e));
     }
   }
+  // Open the new trip only after the server finishes copying the original.
   async function copyTrip() {
     setCopying(true);
     try {

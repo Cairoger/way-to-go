@@ -1,3 +1,5 @@
+// Check attachment visibility across two accounts and both PDF export modes.
+
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -103,6 +105,7 @@ test('真實檔案入口、私人授權、每期任務、留言圖片與兩種 P
     const secret = ownerFiles.find(
       (f: { filename: string }) => f.filename === 'PRIVATEFILE771.png',
     );
+    // Try both direct URLs as the guest even though the file is hidden from the list.
     for (const path of ['preview', 'download']) {
       expect((await guest.request.get('/api/v1/files/' + secret.id + '/' + path)).status()).toBe(
         403,
@@ -119,6 +122,7 @@ test('真實檔案入口、私人授權、每期任務、留言圖片與兩種 P
     await button(page, '附件').click();
     await attach(page, 'task-guide.png');
     await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
+    // Finishing the task should start a new week and keep the previous week in its history.
     await page.getByLabel('每週確認 我的進度').selectOption('done');
     await expect(page.getByText('每週 · 第 2 期')).toBeVisible();
     await page.getByText(/已完成期別/).click();
@@ -131,6 +135,7 @@ test('真實檔案入口、私人授權、每期任務、留言圖片與兩種 P
     await button(page, '送出留言').click();
     await button(guest, '討論').click();
     await expect(guest.getByRole('img', { name: 'comment-picture.png' })).toBeVisible();
+    // Reload to verify that the saved image still loads for a different member.
     await guest.reload();
     await button(guest, '討論').click();
     const image = guest.getByRole('img', { name: 'comment-picture.png' });
@@ -160,6 +165,7 @@ test('真實檔案入口、私人授權、每期任務、留言圖片與兩種 P
       for (const marker of privateMarkers)
         await expect(tab.locator('body')).not.toContainText(marker);
       if (browserName === 'chromium') {
+        // Search the generated PDF for private values that the preview may have hidden.
         const pdf = await tab.pdf({ format: 'A4' });
         const python =
           process.env.E2E_PYTHON ||

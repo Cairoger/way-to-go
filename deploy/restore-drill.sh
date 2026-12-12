@@ -1,4 +1,5 @@
 #!/bin/sh
+# Test backups in a temporary PostgreSQL instance that accepts only local socket connections.
 set -eu
 umask 077
 export LC_ALL=C
@@ -7,6 +8,7 @@ restore_archive() {
     archive=$1
     work=$(mktemp -d /tmp/waytogo-restore.XXXXXX)
     export PGHOST="$work" PGUSER=waytogo PGDATABASE=restore_check
+    # Stop the temporary server before removing its data, even if a check fails.
     cleanup() {
         if [ -f "$work/data/postmaster.pid" ]; then
             gosu postgres pg_ctl -D "$work/data" -m fast -w stop >/dev/null || return 1
@@ -25,8 +27,9 @@ restore_archive() {
         echo "ERROR: pg_restore failed for ${archive##*/}." >&2
         exit 1
     fi
-    # Restoring post-data recreates the foreign keys and checks them against the loaded rows.
-    # Report aggregate counts only. Some retained archives predate the attachment tables.
+    # Require exactly one row in alembic_version without checking its revision number.
+    # Check that all constraints in the public schema have been validated.
+    # If the files table exists, compare each stored size with the actual byte count.
     if ! summary=$(psql -XqAt -v ON_ERROR_STOP=1 2>"$work/check.log" <<'SQL'
 DO $$
 BEGIN
@@ -57,6 +60,7 @@ SQL
     echo "Restore verified: ${archive##*/} $summary"
 }
 
+# Check one archive, check all archives, or watch for the latest scheduled backup.
 case "${1:-watch}" in
     --archive)
         restore_archive "${2:?Supply the archive path inside /backup}"
@@ -77,6 +81,7 @@ case "${1:-watch}" in
             for archive in /backup/waytogo-[0-9]*T[0-9]*Z.dump; do
                 [ ! -f "$archive" ] || latest=$archive
             done
+            # A failed check leaves the archive eligible for another attempt in an hour.
             if [ -n "$latest" ] && [ "$latest" != "$last_verified" ]; then
                 if sh "$0" --archive "$latest"; then last_verified=$latest; fi
             fi

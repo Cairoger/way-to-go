@@ -1,3 +1,5 @@
+// Test background mention alerts with both a browser subscription and a simulated push.
+
 import { chromium, expect, test, type BrowserContext } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -81,7 +83,7 @@ test('已安裝瀏覽器在隔離的一般設定檔訂閱並接收背景提及',
     await expect(success.or(failure)).toBeVisible({ timeout: 45000 });
     report.subscribed = await success.isVisible();
     report.browserError = report.subscribed ? undefined : await failure.innerText();
-    // Leave the context running with no WayToGo page open.
+    // Close the page but keep the browser running so the worker can receive the alert.
     await page.close();
     const sent = Date.now();
     const { id, notice } = await mention();
@@ -155,6 +157,7 @@ test('模擬瀏覽器收到推播後以授權通知定位留言', async ({ brows
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     const { id, notice } = await mention();
     const cdp = await guest.newCDPSession(page);
+    // Send the simulated push to the service worker registered for this test site.
     const registration = new Promise<string>((resolve) =>
       cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
         const entry = registrations.find((r) => r.scopeURL === baseURL + '/' && !r.isDeleted);
@@ -177,8 +180,8 @@ test('模擬瀏覽器收到推播後以授權通知定位留言', async ({ brows
     await expect
       .poll(notification)
       .toEqual({ title: 'WayToGo 旅伴手札', body: '旅伴在討論中提及了你。', id: notice.id });
-    // The OS notification tray is outside WebDriver. Dispatch its click event in the
-    // installed worker and capture openWindow, which normally requires an OS user gesture.
+    // Playwright cannot click the system notification directly.
+    // Simulate the click in the worker and record the URL it tries to open.
     const destination = await guest.serviceWorkers()[0].evaluate(async () => {
       const sw = self as unknown as {
         registration: ServiceWorkerRegistration;

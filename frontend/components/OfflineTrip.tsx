@@ -1,3 +1,4 @@
+// Let users save, update or remove the offline copy of a trip on this device.
 'use client';
 
 import { useEffect, useState } from 'react';
@@ -8,6 +9,7 @@ export default function OfflineTrip({ userId, tripId }: { userId: string; tripId
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Refresh the saved time when another tab changes the local copy.
   useEffect(() => {
     const sync = () => setSavedAt(offlineSavedAt(userId, tripId));
     sync();

@@ -1,3 +1,4 @@
+/* Let file names, reader choices and actions wrap inside the attachment library. */
 .af-library {
   color: #273d30;
 }
@@ -58,6 +59,7 @@
   color: #24543d;
   padding: 0.35rem;
 }
+/* Fit image previews within the screen and let long text scroll inside its preview. */
 .af-preview {
   max-width: 100%;
   max-height: 60vh;
@@ -74,6 +76,7 @@
   gap: 0.3rem;
   align-items: center;
 }
+/* Limit image sizes so a large attachment cannot take over the discussion. */
 .af-comment-images {
   display: flex;
   gap: 0.5rem;

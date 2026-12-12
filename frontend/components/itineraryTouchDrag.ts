@@ -1,7 +1,7 @@
+// Let touch users reorder activities or move them to a different day.
 import { useEffect, useRef, type TouchEvent as ReactTouchEvent } from 'react';
 
-// Native HTML drag events are unreliable on touch screens. Share the same drop
-// destinations as mouse dragging, while leaving ordinary swipes free to scroll.
+// Touch screens can miss native drag events, so locate the drop target under the finger.
 export function useItineraryTouchDrag() {
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -45,7 +45,7 @@ export function useItineraryTouchDrag() {
         target?.setAttribute('data-touch-over', '');
         highlighted = target;
       }
-      // The destination can lie past the current viewport or in the scrolling day strip.
+      // Scroll near the screen edges or along the day tabs to reach destinations outside the view.
       const tabs = target?.closest<HTMLElement>('.wp-day-tabs');
       const previousLeft = tabs?.scrollLeft;
       const previousTop = window.scrollY;
@@ -61,6 +61,7 @@ export function useItineraryTouchDrag() {
       }
     }
 
+    // Clear the highlight and stop tracking the gesture on release, cancellation or unmount.
     signal.addEventListener('abort', () => {
       cancelAnimationFrame(frame);
       highlighted?.removeAttribute('data-touch-over');
@@ -85,6 +86,7 @@ export function useItineraryTouchDrag() {
         const finger = e.touches[0];
         x = finger.clientX;
         y = finger.clientY;
+        // Use the handle to drag right away or hold the row first so quick swipes can scroll.
         if (!moved) {
           if (Math.hypot(x - start.clientX, y - start.clientY) < 6) return;
           if (!grip && performance.now() - startedAt < 350) return controller.abort();
@@ -96,6 +98,7 @@ export function useItineraryTouchDrag() {
       },
       { passive: false, signal },
     );
+    // Check the final finger position again in case the page moved after the last preview.
     document.addEventListener(
       'touchend',
       (e) => {

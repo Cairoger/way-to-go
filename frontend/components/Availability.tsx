@@ -1,3 +1,4 @@
+// Compare member availability and let the trip owner choose dates for the group.
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
@@ -56,6 +57,7 @@ export default function Availability({
     };
   }, [path, refresh, revision]);
 
+  // Refresh the date suggestions after each attempt, even when a conflicting edit blocks the save.
   async function write(url: string, method: string, body: unknown, message: string) {
     setBusy(true);
     setNotice('');
@@ -72,6 +74,7 @@ export default function Availability({
       setRevision((n) => n + 1);
     }
   }
+  // Treat a missing end date as a single day and include the original version for edits.
   async function saveEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -92,6 +95,7 @@ export default function Availability({
     )
       setEditing(null);
   }
+  // Use the trip version from when the owner selected the dates so later edits can be detected.
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;

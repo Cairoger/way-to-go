@@ -1,4 +1,4 @@
-"""Provision a fixed local test account. Only the password verifier is written to .env."""
+"""Create a local test login and store the password hash in .env."""
 
 import hashlib
 import os
@@ -11,6 +11,7 @@ def provision(config_path: Path) -> str:
     contents = config_path.read_text(encoding="utf-8")
     keys = {"LOCAL_TEST_USERNAME", "LOCAL_TEST_PASSWORD_HASH"}
     retained = []
+    # Refuse to replace the credentials if either login setting already has a value.
     for line in contents.splitlines(keepends=True):
         key, sep, value = line.partition("=")
         if sep and key.strip() in keys:
@@ -27,6 +28,7 @@ def provision(config_path: Path) -> str:
     # Compose reads single-quoted values literally, including the separators in the hash.
     updated = "".join(retained).rstrip("\n") + "\n"
     updated += f"LOCAL_TEST_USERNAME=tester\nLOCAL_TEST_PASSWORD_HASH='{verifier}'\n"
+    # Write the whole file beside the original so a failed write leaves the old settings intact.
     staged_path = None
     try:
         with tempfile.NamedTemporaryFile(

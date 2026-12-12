@@ -1,3 +1,5 @@
+// Test how the trip page submits dates, votes and mentions to a simulated API.
+
 import { expect, test, type Page } from '@playwright/test';
 import type { Trip } from '../lib/trips';
 
@@ -28,6 +30,7 @@ async function openTrip(page: Page) {
     place_count: 0,
     created_at: '2026-11-01',
   };
+  // Keep submissions in memory so later requests and assertions see the same data.
   let entry: { start_date: string; end_date: string; status: string } | null = null;
   let comment = '';
   const ballots: Record<string, unknown> = {};

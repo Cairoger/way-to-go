@@ -1,3 +1,5 @@
+// Check that imported map links and poll choices point to the intended places.
+
 import { expect, type Page } from '@playwright/test';
 import { hasDisposableOwner, test } from './disposable-owner';
 
@@ -44,6 +46,7 @@ for (const { label, url, name, latitude, longitude, destination } of [
     await expect(form.getByLabel('景點名稱')).toHaveValue('Taipei 101');
     await expect(form.getByLabel('緯度')).toHaveValue('25.0339');
 
+    // The second link omits either the name or the coordinates from the first search.
     await search.fill(url);
     await importLink.click();
     await expect(form.getByLabel('景點名稱')).toHaveValue(name);
@@ -92,6 +95,7 @@ test('同名景點各自保留 ID，自訂名稱與手動選項不改變連結',
     expect.objectContaining({ text: name, place_id: null }),
   ]);
 
+  // Follow the renamed option through voting to the saved itinerary and verify its place ID.
   const option = poll.rounds[0].options[0];
   const path = '/polls/' + poll.id;
   const ballot = await page.request.put('/api/v1' + path + '/ballot', {
@@ -148,6 +152,7 @@ for (const { title, fields } of [
     await form.getByLabel('投票主題').fill('直接採用預設名稱');
     const picker = form.getByLabel('從景點清單加入');
     const expected = [];
+    // Select in reverse order to check that each short ID stays with its original place.
     for (const place of places.reverse()) {
       const description = await picker.locator('option[value="' + place.id + '"]').innerText();
       const marker = description.match(/（#[\da-f-]+）$/)?.[0];

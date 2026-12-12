@@ -1,3 +1,4 @@
+# NGINX is the only service that publishes a port on the host.
 name: waytogo
 services:
   db:
@@ -14,6 +15,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  # Wait for PostgreSQL before the API applies migrations at startup.
   api:
     build: ./backend
     restart: unless-stopped
@@ -43,6 +45,7 @@ services:
     build:
       context: ./frontend
     restart: unless-stopped
+  # Route browser traffic to the API and frontend through the same site.
   web:
     image: nginx:stable-alpine
     restart: unless-stopped
@@ -61,6 +64,7 @@ services:
       interval: 10s
       timeout: 4s
       retries: 15
+  # Write PostgreSQL backups to a directory that persists on the host.
   backup:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -75,6 +79,7 @@ services:
       - ${BACKUP_DIR:-./backups}:/backup
       - ./deploy/backup.sh:/scripts/backup.sh:ro
     entrypoint: ["sh","/scripts/backup.sh"]
+  # Test the latest backup in an isolated database with read-only access to the archives.
   restore-drill:
     image: postgres:17-alpine
     restart: unless-stopped

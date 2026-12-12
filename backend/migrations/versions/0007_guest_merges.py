@@ -10,6 +10,8 @@ depends_on = None
 
 
 def upgrade():
+    # Link each guest to one account after a merge.
+    # The history includes superseded ballots and passenger details from duplicate entries.
     op.create_table(
         "account_merges",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -25,6 +27,7 @@ def upgrade():
 
 
 def downgrade():
+    # Existing expense splits still need the link between the old guest and the account.
     if op.get_bind().execute(sa.text("SELECT 1 FROM account_merges LIMIT 1")).first():
         raise RuntimeError("已有訪客合併紀錄，移除帳號對應會影響既有分帳。請從升級前備份還原。")
     op.drop_table("account_merges")

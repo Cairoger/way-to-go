@@ -2,6 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Set the shared colors, controls and page layout for the trip workspace. */
 :root {
   --pine: #245746;
   --pine-dark: #193e32;
@@ -91,6 +92,7 @@ legend {
   font-weight: 650;
   margin-bottom: 8px;
 }
+/* Keep the desktop navigation in view while the main column scrolls with the page. */
 .shell {
   min-height: 100dvh;
   display: flex;
@@ -451,6 +453,7 @@ legend {
 .page-intro > .btn {
   padding-inline: 17px;
 }
+/* Fade the landscape behind the heading so the text stays readable. */
 .hero {
   position: relative;
   isolation: isolate;
@@ -637,6 +640,7 @@ legend {
 .filters button:hover {
   background: #e9ece4;
 }
+/* Use equal columns so long trip titles cannot widen a card at the expense of its neighbors. */
 .trip-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -790,6 +794,7 @@ legend {
   background: #d8dce8;
   color: #4e5971;
 }
+/* Reuse the same trip cards in list view with the cover beside the details. */
 .as-list {
   grid-template-columns: 1fr;
 }
@@ -928,6 +933,7 @@ legend {
   background: #1a2c2357;
   z-index: 60;
 }
+/* Keep the dialog above its backdrop and let tall forms scroll inside it. */
 .modal-panel {
   position: fixed;
   z-index: 61;
@@ -1104,6 +1110,7 @@ legend {
   width: 15px;
   height: 15px;
 }
+/* Highlight the active day and trip section using the states set by their buttons. */
 .day-tabs,
 .trip-tabs {
   display: flex;
@@ -1217,6 +1224,7 @@ legend {
   gap: 8px;
   padding: 7px 0;
 }
+/* Let long invitation codes wrap beside the QR image. */
 .issued-invite {
   display: flex;
   gap: 15px;
@@ -1239,6 +1247,7 @@ legend {
 .issued-invite input {
   margin: 5px 0 9px;
 }
+/* Reveal the shortcut to the main content when a keyboard user focuses it. */
 .skip-link {
   position: fixed;
   left: -1000px;
@@ -1292,6 +1301,7 @@ legend {
       82% auto;
   }
 }
+/* On smaller screens, slide the navigation over the page when the menu opens. */
 @media (max-width: 880px) {
   .sidebar {
     position: fixed;
@@ -1543,6 +1553,7 @@ legend {
     gap: 2px;
   }
 }
+/* Respect reduced motion settings by removing animations, transitions and smooth scrolling. */
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
@@ -1550,6 +1561,7 @@ legend {
     scroll-behavior: auto !important;
   }
 }
+/* Hide the closed menu from keyboard navigation as well as moving it off screen. */
 @media (max-width: 880px) {
   .sidebar {
     visibility: hidden;

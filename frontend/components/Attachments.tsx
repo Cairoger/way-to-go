@@ -1,3 +1,4 @@
+// Manage trip files and attachments linked to individual activities, bookings and other records.
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Download, Eye, Paperclip, Upload, RotateCcw } from 'lucide-react';
@@ -41,6 +42,7 @@ const labels: Record<Kind, string> = {
 const sizes = (n: number) =>
   n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' MiB' : Math.max(1, Math.ceil(n / 1024)) + ' KiB';
 
+// Send the files and their settings together as form data so the browser can encode the upload.
 export async function uploadFiles(tripId: string, form: FormData): Promise<FileInfo[]> {
   const response = await fetch('/api/v1/trips/' + tripId + '/files', {
     method: 'POST',
@@ -57,6 +59,7 @@ export async function uploadFiles(tripId: string, form: FormData): Promise<FileI
   return data;
 }
 
+// Choose a category and who can read a new or existing file.
 function Editor({
   file,
   tripId,
@@ -99,6 +102,7 @@ function Editor({
           reader_ids: form.getAll('reader_ids'),
         });
       } else {
+        // The form uses the server's size limit per file but sets its own batch limit of ten.
         const files = form.getAll('files') as File[];
         if (!files.length || files.length > 10 || files.some((f) => f.size > limit || !f.size))
           throw new Error('請選擇 1–10 個非空白檔案，每檔最多 ' + sizes(limit) + '。');
@@ -180,6 +184,7 @@ function Editor({
   );
 }
 
+// Show the server preview as an image or plain text and offer the original as a separate download.
 function Preview({ file, close }: { file: FileInfo; close(): void }) {
   const [text, setText] = useState('讀取預覽中…');
   const url = '/api/v1/files/' + file.id + '/preview';
@@ -216,6 +221,7 @@ function Preview({ file, close }: { file: FileInfo; close(): void }) {
   );
 }
 
+// List files for the whole trip or a single record and switch to the trash on request.
 export function AttachmentLibrary(props: Props) {
   const { tripId, kind, targetId, refresh = 0, onChange } = props;
   const [rows, setRows] = useState<FileInfo[]>([]),
@@ -270,6 +276,7 @@ export function AttachmentLibrary(props: Props) {
     setRevision((v) => v + 1);
     onChange?.();
   }
+  // Use the displayed file version when moving a file to the trash or restoring it.
   async function lifecycle(f: FileInfo) {
     if (!f.removed && !confirm('將「' + f.filename + '」移到回收區？')) return;
     setPending(true);
@@ -384,6 +391,7 @@ export function AttachmentLibrary(props: Props) {
   );
 }
 export default AttachmentLibrary;
+// Open the library for this record without leaving the current trip view.
 export function AttachmentButton(props: Target) {
   const [open, setOpen] = useState(false);
   return (

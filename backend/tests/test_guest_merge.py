@@ -1,3 +1,5 @@
+# Check what happens when a guest signs in to an account already on the same trip.
+
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,6 +16,7 @@ from app.preparation_models import Booking, Task, TaskAssignee
 
 
 def callback(guest, target, monkeypatch, subject="test-verified-subject"):
+    # Link the simulated Google login to the existing account before the guest signs in.
     with make_session() as db:
         db.add(AuthIdentity(provider="google", provider_subject=subject, user_id=target))
         db.commit()
@@ -101,6 +104,7 @@ def test_merge_keeps_owner_authorization_finances_and_private_travel_data(
     roster = guest.get(root + "/members").json()
     assert len(roster) == 1 and roster[0]["role"] == "owner" and roster[0]["id"] == target
     state = guest.get(root + "/finance").json()
+    # Both sides of the debt now belong to one person, but the original payments remain.
     assert state["balances"] == {target: "0.00"} and state["status"] == "settled"
     assert state["expenses"][0]["editable"] and state["expenses"][0]["base_amount"] == "120.00"
     assert (
@@ -129,6 +133,7 @@ def test_open_ballot_collisions_dates_and_closed_results(owner, guest, trip, mon
         db.add(poll)
         db.flush()
         rounds = []
+        # Give both accounts a vote in each round and make the guest vote last.
         for number, closed in [(1, True), (2, False)]:
             round_ = PollRound(
                 poll_id=poll.id,
@@ -184,6 +189,7 @@ def test_open_ballot_collisions_dates_and_closed_results(owner, guest, trip, mon
         assert option.option_text == "2"
         merged = db.scalar(select(GuestMerge).where(GuestMerge.guest_id == source))
         assert merged.history["superseded_ballots"][0]["user_id"] == target
+        # The existing account keeps its own answers on dates that overlap.
         statuses = [
             (row.start_date.day, row.end_date.day, row.status)
             for row in db.scalars(

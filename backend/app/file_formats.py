@@ -1,4 +1,4 @@
-"""Identify approved file types and prepare inert previews without external services."""
+"""Check uploaded files locally and extract plain text for document previews."""
 
 import io
 import re
@@ -32,6 +32,7 @@ def safe_xml(data):
     return ElementTree.fromstring(data)
 
 
+# Check the Office archive's size and type before reading text from selected XML files.
 def office_preview(data, ext):
     main, subtype = OFFICE[ext]
     mime = "application/vnd.openxmlformats-officedocument." + subtype
@@ -68,6 +69,7 @@ def office_preview(data, ext):
                 for n in sorted(names)
                 if re.fullmatch(r"ppt/slides/slide[1-3]\.xml", n)
             ]
+        # Limit the preview to 4,000 characters even for a large document.
         words = []
         length = 0
         for tree in roots:
@@ -84,6 +86,7 @@ def office_preview(data, ext):
         return mime, "\n".join(words) or "文件沒有可預覽的文字。"
 
 
+# Check the filename and file contents against the supported formats and reported media type.
 def inspect_file(filename, data, supplied):
     if (
         not filename

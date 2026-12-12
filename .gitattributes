@@ -1,3 +1,4 @@
+# Keep frontend files and deployment scripts on LF line endings across platforms.
 * text=auto
 frontend/** text=auto eol=lf
 *.sh text eol=lf

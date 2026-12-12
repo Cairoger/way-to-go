@@ -1,3 +1,4 @@
+// The planner shares place and activity records, category labels and map links across views.
 import { BedDouble, Camera, MapPin, Plane, Shapes, TrainFront, Utensils } from 'lucide-react';
 
 export const categories = {
@@ -20,6 +21,7 @@ export const categoryIcons = {
   custom: Shapes,
 };
 
+// Keep permission to edit separate from the name of the person currently editing the record.
 export type Editable = {
   id: string;
   created_by: string;
@@ -46,6 +48,7 @@ export type Place = Editable & {
   candidate: boolean;
   candidate_id: string;
 };
+// An activity can still show the name and address of a place removed from the trip.
 export type PlanItem = Editable & {
   archived_place?: { name: string; address: string };
   clock_note?: string;
@@ -65,6 +68,7 @@ export type PlanItem = Editable & {
   overlap: boolean;
 };
 
+// Read a name or coordinates from a supported Google Maps URL without visiting it.
 export function parseGooglePlaceLink(raw: string) {
   try {
     const url = new URL(raw);
@@ -81,7 +85,7 @@ export function parseGooglePlaceLink(raw: string) {
     const point =
       /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(query) ||
       /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(path);
-    // @lat,lng is the camera center. A place link can center its map well away from the pin.
+    // Ignore @lat,lng because the map center can be far from the actual pin.
     const label =
       /\/maps\/place\/([^/]+)/.exec(path)?.[1]?.replace(/\+/g, ' ') ||
       (query && !/^\s*-?\d+[\d.]*\s*,\s*-?\d/.test(query) ? query : '');
@@ -104,6 +108,7 @@ export type TripDay = {
   items: PlanItem[];
 };
 export type Lease = { id: string; expires_at: string; version: number };
+// Use coordinates for search or directions when available and fall back to the place details.
 export function mapLink(place: Place, direction = false) {
   const target =
     place.latitude !== null && place.longitude !== null

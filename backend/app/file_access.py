@@ -1,3 +1,5 @@
+# A member's access to an attachment depends on both the file and the records it links to.
+
 from collections import defaultdict
 
 from sqlalchemy import delete, select
@@ -18,6 +20,7 @@ MODELS = {
 }
 
 
+# Each link can restrict who may open a file, even when the file is shared.
 def target_access(db, trip_id, kind, target_id, user_id, *, writing=False, owns_file=False):
     if kind == "draft":
         return target_id == user_id
@@ -36,6 +39,8 @@ def target_access(db, trip_id, kind, target_id, user_id, *, writing=False, owns_
     if kind == "comment":
         return owns_file if row.deleted else not writing or row.author_id == user_id
     if kind == "booking":
+        # Trip members can see the public booking details.
+        # Only the booking creator and listed travelers pass this check for its attachments.
         related = {p["user_id"] for leg in row.segments for p in leg["passengers"]}
         return (
             user_id == row.created_by
@@ -58,10 +63,11 @@ def grants_for(db, file_id):
     return list(db.scalars(select(FilePermission.user_id).where(FilePermission.file_id == file_id)))
 
 
+# Private files require ownership or a place on the reader list.
 def allowed(db, row, user_id, links=None):
     if row.private and user_id != row.owner_id and user_id not in grants_for(db, row.id):
         return False
-    # Every link is an additional visibility constraint, including direct downloads via UUID.
+    # Even a direct download must pass the access check for every linked record.
     links = links if links is not None else links_for(db, row.id)
     if not links:
         return user_id == row.owner_id
@@ -73,6 +79,7 @@ def allowed(db, row, user_id, links=None):
     return True
 
 
+# Only the file owner can see who has explicit permission to read it.
 def file_card(db, row, user_id, links=None):
     links = links_for(db, row.id) if links is None else links
     return {
@@ -92,6 +99,7 @@ def file_card(db, row, user_id, links=None):
     }
 
 
+# Group visible attachments by the record they belong to.
 def bound_files(db, trip_id, kind, user_id, target_ids=None):
     stmt = (
         select(TripFile, FileLink.target_id)
@@ -107,6 +115,7 @@ def bound_files(db, trip_id, kind, user_id, target_ids=None):
     return result
 
 
+# Editors can add a new link only if they own the file and can read it.
 def bind_files(db, trip_id, kind, target_id, ids, user_id):
     if len(ids) != len(set(ids)):
         fail(422, "INVALID_FILE_IDS", "附件不可重複。")
@@ -135,11 +144,12 @@ def bind_files(db, trip_id, kind, target_id, ids, user_id):
             ):
                 fail(422, "INVALID_COMMENT_IMAGE", "留言僅能使用旅程共用圖片。")
             if kind == "comment":
+                # Drop the draft link when the comment publishes the image.
                 db.execute(
                     delete(FileLink).where(FileLink.file_id == row.id, FileLink.kind == "draft")
                 )
             db.add(FileLink(file_id=file_id, kind=kind, target_id=target_id))
-    # A task editor cannot remove another uploader's links, including links invisible to that editor.
+    # Keep other uploaders' links even if the editor left those files out of the request.
     for file_id in existing - set(ids):
         row = db.get(TripFile, file_id)
         if row.owner_id == user_id:

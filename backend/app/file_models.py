@@ -1,3 +1,5 @@
+# These tables store uploaded files, their readers, and links to trip records.
+
 from datetime import datetime
 
 from sqlalchemy import (
@@ -25,6 +27,7 @@ class TripFile(Base):
     category: Mapped[str] = mapped_column(String(64), default="其他")
     size: Mapped[int]
     private: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Load file contents and preview text only when needed so lists stay small.
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     preview_text: Mapped[str] = mapped_column(default="", deferred=True)
     version: Mapped[int] = mapped_column(default=1)
@@ -32,6 +35,7 @@ class TripFile(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# Each row gives a single user permission to read a private file, subject to its links.
 class FilePermission(Base):
     __tablename__ = "file_permissions"
     __table_args__ = (UniqueConstraint("file_id", "user_id"),)
@@ -40,6 +44,7 @@ class FilePermission(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
 
 
+# The record type and ID tell the app where this file is attached.
 class FileLink(Base):
     __tablename__ = "file_links"
     __table_args__ = (UniqueConstraint("file_id", "kind", "target_id"),)

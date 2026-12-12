@@ -1,3 +1,5 @@
+// Check that a saved itinerary retains a removed place's address while offline.
+
 import { expect } from '@playwright/test';
 import { test } from './offline-site';
 
@@ -46,6 +48,7 @@ test('真實旅程離線重開、移除已排程景點與讀取封存地址', as
   await page.getByRole('button', { name: '儲存離線旅程' }).click();
   await expect(page.getByRole('button', { name: '更新離線旅程' })).toBeVisible();
   const url = page.url();
+  // Open a fresh tab without a server so the reader has to use the saved copy.
   await offlineSite.disconnect();
   await page.close();
   const reader = await context.newPage();

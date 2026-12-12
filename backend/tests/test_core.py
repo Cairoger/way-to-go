@@ -1,3 +1,5 @@
+# Check how sign-in, invitations and changes to a trip affect access across sessions.
+
 import base64
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
@@ -44,6 +46,7 @@ def test_guest_invite_lifecycle(owner, guest, client, trip, invitation):
 
 
 def test_overlapping_trip_retries_return_the_same_trip(owner):
+    # Start both requests together to check that one draft can only create one trip.
     ready = Barrier(2)
     path = "/api/v1/trips"
 
@@ -85,6 +88,7 @@ def test_trip_recovery_cutoff_matches_listing(owner, trip, monkeypatch, offset, 
     from app import core, trips
 
     now = core.utcnow()
+    # Check the list and restore action just before, at and just after the 30-day cutoff.
     deleted_at = now - timedelta(days=30)
     monkeypatch.setattr(trips, "utcnow", lambda: deleted_at)
     path = "/api/v1/trips/" + trip["id"]
@@ -160,6 +164,7 @@ def test_google_oidc_cookie_rotation_and_state_binding(client, guest, monkeypatc
     )
     assert query["code_challenge_method"] == ["S256"]
 
+    # Act as Google and check that the verifier matches the original login challenge.
     def fake_exchange(code, verifier, client_id, secret):
         challenge = (
             base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
@@ -265,7 +270,7 @@ def test_delayed_google_cancellation_response_preserves_new_login(client, monkey
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
     first = client.post("/api/v1/auth/google", json={})
     first_state = parse_qs(urlsplit(first.json()["url"]).query)["state"][0]
-    # Keep the old response in flight until the browser has received the newer flow cookie.
+    # Apply the first cancellation response only after the next login sets its cookie.
     with TestClient(app, follow_redirects=False) as in_flight:
         in_flight.cookies.update(client.cookies)
         cancelled = in_flight.get(
@@ -348,6 +353,7 @@ def test_five_connected_clients_receive_committed_edits_and_revocation(
     headers = [{"cookie": COOKIE + "=" + raw, "origin": "http://testserver"} for raw in tokens]
     with ExitStack() as stack:
         sockets = [stack.enter_context(owner.websocket_connect(ws, headers=h)) for h in headers]
+        # Wait until each connection sees all five members before anyone posts a comment.
         for socket in sockets:
             presence = socket.receive_json()
             while presence["type"] == "presence" and len(presence["members"]) < 5:
@@ -363,6 +369,7 @@ def test_five_connected_clients_receive_committed_edits_and_revocation(
                 )
             )
         assert all(r.status_code == 201 for r in submissions)
+        # Compare IDs because concurrent comments can arrive in a different order on each socket.
         committed = {r.json()["id"] for r in submissions}
         for socket in sockets:
             received = [socket.receive_json() for _ in range(5)]

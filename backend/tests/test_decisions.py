@@ -1,3 +1,5 @@
+# Check how trip members vote, add winners to the itinerary and discuss decisions.
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -60,6 +62,7 @@ def test_secret_ballots_and_review_after_new_option(owner, guest, trip):
     assert reopened["rounds"][0]["my_choices"] == []
     rounds = owner.get(listing).json()[0]["rounds"]
     assert [entry["number"] for entry in rounds] == [2, 1]
+    # A new round assigns fresh IDs even when the same options appear again.
     old_option = rounds[1]["options"][0]["id"]
     stale_choice = owner.put(
         path + "/ballot",
@@ -115,6 +118,7 @@ def test_adoption_retries_follow_item_lifecycle(owner, guest, trip):
     item_id = responses[0].json()["item_id"]
     [item] = owner.get(days).json()[0]["items"]
     assert item["id"] == item_id
+    # Either member can win the race to add the item, so use the editor the server picked.
     editor = owner if owner.get("/api/v1/auth/me").json()["id"] == item["editable_by"] else guest
     item_path = "/api/v1/itinerary-items/" + item_id
 
@@ -128,6 +132,7 @@ def test_adoption_retries_follow_item_lifecycle(owner, guest, trip):
     assert editor.post(
         item_path + "/move", json={**lease(), "day_id": second["id"], "position": 0}
     ).is_success
+    # Retrying the original request must respect later moves and deletions.
     moved = owner.post(path + "/adopt", json=payload)
     assert moved.status_code == 409 and moved.json()["code"] == "adopted_item_moved"
     assert editor.request("DELETE", item_path, json=lease()).is_success
@@ -228,6 +233,7 @@ def test_rating_ballot_requirements_privacy_review_and_result(owner, guest, trip
     assert voted.is_success, voted.text
     closed = owner.post(url + "/close", json={"version": changed["version"]}).json()
     result = closed["rounds"][0]["results"]
+    # The first ballot still counts for the three options available when it was cast.
     assert result["counts"] == {a: 5, b: 8, c: 3, d: 5}
     assert result["winners"] == [b]
     assert result["ballots"][0]["ratings"] == ballot_body["ratings"]
@@ -266,6 +272,7 @@ def test_structured_and_plain_mentions_on_create_edit(owner, guest, trip, monkey
 
     deliveries = []
 
+    # A push outage must leave both the comment and the in-app notification intact.
     async def failing_push(ids):
         deliveries.extend(ids)
         raise RuntimeError("provider offline")

@@ -1,3 +1,4 @@
+// Run browser tests one at a time against the selected site using the zh-TW locale.
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',

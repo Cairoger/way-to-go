@@ -1,3 +1,4 @@
+# Keep local settings, tests and previous builds out of the frontend image.
 node_modules
 .next
 *.tsbuildinfo

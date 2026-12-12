@@ -1,3 +1,5 @@
+# Check that itinerary changes respect edit locks and preserve references to places.
+
 from datetime import timedelta
 
 from app.core import make_session
@@ -72,6 +74,7 @@ def test_move_overlap_and_passive_order(owner, guest, trip):
     moved = checked(guest.post(f"{API}/itinerary-items/{right['id']}/move", json=move))
     items = checked(owner.get(base + "/days"))[0]["items"]
     assert [i["id"] for i in items] == [right["id"], left["id"]]
+    # Moving one item changes its neighbor's position but leaves its version unchanged.
     assert items[1]["version"] == left["version"]
     checked(
         guest.post(
@@ -103,6 +106,7 @@ def test_lease_contention_renewal_timeout_and_stale_version(owner, trip):
     with make_session() as db:
         db.get(EditLease, token["lease_id"]).expires_at = utcnow() - timedelta(seconds=1)
         db.commit()
+    # An expired lock blocks the first save even though the draft version still matches.
     expired = owner.patch(f"{API}/places/{place['id']}", json={"name": "舊草稿", **token})
     assert expired.status_code == 423
     next_token = lease(owner, place, "place")

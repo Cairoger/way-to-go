@@ -1,3 +1,5 @@
+# These routes handle Google sign-in, local test accounts, profile changes, and logout.
+
 import base64
 import hashlib
 import hmac
@@ -39,6 +41,7 @@ def public_user(user: User):
     }
 
 
+# Give the browser a new session token and store only its hash in the database.
 def issue_session(db: Session, response: Response, user: User, previous=None):
     if previous:
         previous.revoked_at = utcnow()
@@ -72,6 +75,7 @@ class ProfileEdit(BaseModel):
     version: int = Field(ge=1)
 
 
+# If the profile version matches, save the nickname and notify members of the user's trips.
 @router.patch("/auth/me")
 async def update_profile(payload: ProfileEdit, db: DB, user: Actor):
     updated = db.scalar(
@@ -101,11 +105,13 @@ class LocalCredentials(BaseModel):
     password: str = Field(min_length=1, max_length=1024, repr=False)
 
 
+# Let the sign-in form check availability without exposing the test credentials.
 @router.get("/auth/local-test")
 def local_login_status():
     return {"enabled": local_test_config() is not None}
 
 
+# Match the configured login name to a local identity so nicknames cannot grant access.
 def local_test_user(db: Session, username: str) -> User:
     query = (
         select(User)
@@ -126,7 +132,7 @@ def local_test_user(db: Session, username: str) -> User:
         db.add(AuthIdentity(user_id=user.id, provider="local_test", provider_subject=username))
         db.flush()
     except IntegrityError:
-        # Another first login may have created the same provider subject while we waited.
+        # Another request may have created this local account while we waited.
         db.rollback()
         winner = db.scalar(query)
         if not winner:
@@ -135,6 +141,7 @@ def local_test_user(db: Session, username: str) -> User:
     return user
 
 
+# Verify both credentials before replacing the current browser session.
 @router.post("/auth/local-test")
 def local_login(payload: LocalCredentials, request: Request, response: Response, db: DB):
     config = local_test_config()
@@ -155,6 +162,7 @@ def local_login(payload: LocalCredentials, request: Request, response: Response,
     return public_user(user)
 
 
+# Revoke the session, prompt open connections to check it again, and clear the cookie.
 @router.post("/auth/logout", status_code=204)
 async def logout(request: Request, response: Response, db: DB):
     login = valid_session(db, request.cookies.get(COOKIE))
@@ -176,7 +184,7 @@ class LoginOptions(BaseModel):
 
 
 def flow_binding(request: Request, binding: str):
-    # A delayed callback may only upgrade the browser identity that began the flow.
+    # Tie the Google response to the browser session that started sign-in.
     return digest(binding + ":" + request.cookies.get(COOKIE, ""))
 
 
@@ -192,6 +200,7 @@ def credentials():
     return client_id, client_secret
 
 
+# Save a short-lived sign-in attempt and limit the return path to this site.
 @router.post("/auth/google")
 def start_google(request: Request, response: Response, db: DB, options: LoginOptions | None = None):
     client_id, _ = credentials()
@@ -242,6 +251,7 @@ def start_google(request: Request, response: Response, db: DB, options: LoginOpt
     return {"url": "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)}
 
 
+# Exchange the one-time code for a Google ID token and verify it belongs to this app.
 def exchange_code(code: str, verifier: str, client_id: str, client_secret: str):
     try:
         result = requests.post(
@@ -268,6 +278,7 @@ def exchange_code(code: str, verifier: str, client_id: str, client_secret: str):
         fail(401, "OIDC_EXCHANGE_FAILED", "Google 登入驗證失敗，請重新登入。")
 
 
+# Validate and consume the sign-in attempt before accepting the Google account.
 @router.get("/auth/google/callback")
 async def google_callback(
     request: Request, db: DB, state: str = "", code: str = "", error: str = ""
@@ -295,7 +306,7 @@ async def google_callback(
     destination = URL(public_origin() + return_to)
     if error:
         public_error = "access_denied" if error == "access_denied" else "google_login_failed"
-        # The attempt is consumed. A late cancellation must not clear a newer tab's flow cookie.
+        # Leave the cookie in place because another tab may have started a newer sign-in.
         return RedirectResponse(
             destination.remove_query_params("action").include_query_params(error=public_error),
             status_code=303,
@@ -318,6 +329,7 @@ async def google_callback(
     if previous and not valid_session(db, request.cookies.get(COOKIE)):
         fail(401, "SESSION_REQUIRED", "原本的瀏覽器身分已失效，請重新登入。")
     email = claims.get("email") if claims.get("email_verified") is True else None
+    # Merge a guest into an existing Google account or upgrade the guest on first sign-in.
     merged_trips = []
     if identity:
         user = db.get(User, identity.user_id)

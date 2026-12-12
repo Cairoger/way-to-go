@@ -1,3 +1,5 @@
+# Members mark when they can travel so the group can compare possible dates.
+
 from collections import Counter, defaultdict
 from datetime import date
 from itertools import pairwise
@@ -19,6 +21,7 @@ Db = Annotated[Session, Depends(get_db)]
 Actor = Annotated[User, Depends(current_user)]
 
 
+# An entry without an end date covers just the start date.
 class EntryInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     start_date: date
@@ -45,12 +48,16 @@ def entry_view(entry: AvailabilityEntry):
     }
 
 
+# Rank ranges by most yes votes, fewest no votes, then most maybes.
+# Break ties by choosing the longer range and then the earlier start.
 def recommend(rows: list[AvailabilityEntry], member_count: int):
-    # Use interval boundaries so even widely separated dates never expand into daily rows.
+    # Update counts only at the start of each range and the day after it ends.
     boundaries = defaultdict(Counter)
     for row in rows:
         boundaries[row.start_date.toordinal()][row.user_id, row.status] += 1
         boundaries[row.end_date.toordinal() + 1][row.user_id, row.status] -= 1
+    # Keep adjacent days together only while each member's answer stays the same.
+    # A different set of respondents starts a new range even if the totals match.
     dates = sorted(day for day, changes in boundaries.items() if any(changes.values()))
     counts = Counter()
     segments = []
@@ -58,6 +65,7 @@ def recommend(rows: list[AvailabilityEntry], member_count: int):
         for (_, status), delta in boundaries[start].items():
             counts[status] += delta
         yes, maybe, no = counts["yes"], counts["maybe"], counts["no"]
+        # Skip ranges where nobody answered yes or maybe.
         if yes + maybe == 0:
             continue
         item = {
@@ -81,6 +89,7 @@ def recommend(rows: list[AvailabilityEntry], member_count: int):
     )
 
 
+# Use only current members when counting responses and missing answers.
 @router.get("")
 def availability(trip_id: str, db: Db, actor: Actor):
     require_member(db, trip_id, actor.id)
@@ -108,6 +117,7 @@ def availability(trip_id: str, db: Db, actor: Actor):
     }
 
 
+# Each member can give only one answer per day, including both ends of the range.
 def ensure_no_overlap(db, trip_id, user_id, body, entry_id):
     duplicate = db.scalar(
         select(AvailabilityEntry.id)
@@ -124,6 +134,7 @@ def ensure_no_overlap(db, trip_id, user_id, body, entry_id):
         fail(409, "AVAILABILITY_OVERLAP", "日期與你現有的標記重疊，請修改原標記或選擇其他日期。")
 
 
+# Members can change or delete only their own entries at the current version.
 def editable(db, trip_id, entry_id, actor, version):
     require_member(db, trip_id, actor.id, lock=True)
     entry = db.get(AvailabilityEntry, entry_id)
@@ -143,6 +154,7 @@ async def finish(db, entry, actor, action):
     await hub.publish(trip_id, {"type": "availability." + action, "id": entry_id})
 
 
+# Reuse the original entry on a retry before checking for overlapping dates.
 @router.post("", status_code=201)
 async def create_entry(
     trip_id: str,

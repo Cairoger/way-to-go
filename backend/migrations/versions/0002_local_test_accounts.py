@@ -25,15 +25,15 @@ def replace_check(allow_local: bool):
             name if allow_local else "users_account_type_check", "users", expression
         )
         return
-    # SQLite requires a table rebuild for changed CHECK constraints. The users table
-    # is referenced by existing trips and sessions, so suspend FK checks around the
-    # rebuild and validate all references before committing it.
+    # SQLite must rebuild the users table to change the allowed account types.
+    # Pause foreign key checks during the rebuild so existing trips and sessions survive.
+    # Check every reference before committing the new table.
     with op.get_context().autocommit_block():
         db = op.get_bind()
         db.exec_driver_sql("PRAGMA foreign_keys=OFF")
         db.exec_driver_sql("BEGIN IMMEDIATE")
         try:
-            # Alembic excludes unnamed checks during the rebuild, including 0001's.
+            # Alembic skips unnamed checks, so only named checks need explicit removal.
             with op.batch_alter_table("users", recreate="always") as batch:
                 for check in sa.inspect(db).get_check_constraints("users"):
                     if check["name"] and "account_type" in check["sqltext"]:
@@ -56,6 +56,7 @@ def upgrade():
 
 
 def downgrade():
+    # Refuse the downgrade while any account still needs the local test type.
     if (
         op.get_bind()
         .execute(sa.text("SELECT 1 FROM users WHERE account_type='local_test' LIMIT 1"))

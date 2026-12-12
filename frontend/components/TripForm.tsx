@@ -1,3 +1,4 @@
+// Check the title and dates before creating a trip or updating its settings.
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
 import { Check, Compass } from 'lucide-react';
@@ -57,6 +58,8 @@ export default function TripForm({
         return;
       }
 
+      // Reuse the same request key for an unchanged form if the first response was lost.
+      // Ask before sending changed details because the previous trip may already exist.
       const body = JSON.stringify(data);
       if (createAttempt.current?.body !== body) {
         if (

@@ -1,3 +1,5 @@
+# Comment mentions appear in a member's inbox and can also trigger browser notifications.
+
 import asyncio
 import base64
 import json
@@ -27,6 +29,7 @@ logger = logging.getLogger(__name__)
 explicit = re.compile(r"@\[[^\]\n]{1,100}\]\(([0-9a-fA-F-]{36})\)")
 
 
+# Match member IDs directly and accept a plain nickname only if it identifies one member.
 def mentioned(text, members):
     allowed = {u.id for u in members}
     ids = set(explicit.findall(text)) & allowed
@@ -40,6 +43,7 @@ def mentioned(text, members):
     return ids
 
 
+# Notify each newly mentioned member once per comment, skipping the author and anyone who opted out.
 def queue_mentions(db, comment, actor, previous_text=""):
     if "@" not in comment.content:
         return []
@@ -75,6 +79,7 @@ def b64(raw):
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
+# Read the site's signing key and contact address for browser push services.
 def vapid():
     encoded = os.getenv("VAPID_PRIVATE_KEY", "")
     subject = os.getenv("VAPID_SUBJECT", "") or public_origin()
@@ -95,6 +100,7 @@ def vapid():
     return key, public, subject
 
 
+# Only send push requests to recognized browser providers over HTTPS.
 def allowed_endpoint(endpoint):
     try:
         url = urlsplit(endpoint)
@@ -117,6 +123,7 @@ def allowed_endpoint(endpoint):
         return False
 
 
+# Sign a one-hour token that identifies this site to the chosen push provider.
 def push_auth(endpoint, config):
     key, public, subject = config
     audience = "https://" + urlsplit(endpoint).netloc
@@ -131,6 +138,8 @@ def push_auth(endpoint, config):
     return "vapid t=" + token + "." + signature + ", k=" + public
 
 
+# Recheck trip membership before sending updates.
+# Consider push devices only for sessions that have neither expired nor been revoked.
 def delivery_targets(ids):
     endpoints = {}
     users = set()
@@ -168,6 +177,7 @@ def remove_expired_devices(ids):
         db.commit()
 
 
+# Refresh connected inboxes, then send optional push alerts and remove expired subscriptions.
 async def deliver_mentions(ids):
     if not ids:
         return
@@ -184,7 +194,7 @@ async def deliver_mentions(ids):
             if not allowed_endpoint(endpoint):
                 return
             try:
-                # Empty payload: the device only displays a generic prompt to open its authenticated inbox.
+                # An empty message alerts the browser without sharing trip details.
                 response = await client.post(
                     endpoint,
                     content=b"",
@@ -202,6 +212,7 @@ async def deliver_mentions(ids):
         await run_in_threadpool(remove_expired_devices, expired)
 
 
+# Show mentions only for active memberships and comments on trips that still exist.
 def visible_notices(user_id):
     return (
         select(Notice, Trip.title, User.nickname)
@@ -229,6 +240,7 @@ def preference(db, user_id):
     }
 
 
+# List visible mentions alongside account preferences and this session's device status.
 @router.get("/notifications")
 def inbox(request: Request, db: DB, user: Actor):
     return {
@@ -260,6 +272,7 @@ class Preferences(BaseModel):
     version: int = Field(ge=0)
 
 
+# Check the settings version so one tab cannot overwrite newer preferences from another.
 @router.put("/notifications/preferences")
 def save_preferences(body: Preferences, db: DB, user: Actor):
     db.scalar(select(User.id).where(User.id == user.id).with_for_update())
@@ -274,6 +287,7 @@ def save_preferences(body: Preferences, db: DB, user: Actor):
     return preference(db, user.id)
 
 
+# Keep the first read time even if the browser repeats the request.
 @router.post("/notifications/{notice_id}/read", status_code=204)
 def mark_read(notice_id: str, db: DB, user: Actor):
     result = db.execute(visible_notices(user.id).where(Notice.id == notice_id)).first()
@@ -287,6 +301,7 @@ class DeviceInput(BaseModel):
     endpoint: str = Field(min_length=1, max_length=4096)
 
 
+# Register this session's push address only if another active account is not already using it.
 @router.put("/notifications/device", status_code=204)
 def subscribe(body: DeviceInput, request: Request, db: DB, user: Actor):
     if not vapid():
@@ -318,6 +333,7 @@ def subscribe(body: DeviceInput, request: Request, db: DB, user: Actor):
     db.commit()
 
 
+# Stop push alerts for this session while leaving other devices registered.
 @router.delete("/notifications/device", status_code=204)
 def unsubscribe(request: Request, db: DB, user: Actor):
     db.execute(delete(PushDevice).where(PushDevice.session_id == request.state.session_id))

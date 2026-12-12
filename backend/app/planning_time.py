@@ -1,3 +1,5 @@
+# These helpers check local activity times and flag schedule conflicts across time zones.
+
 from collections import defaultdict
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -19,14 +21,16 @@ def validate_zone(value):
 
 
 def local_time(date, clock, zone):
-    # fold=0 selects the earlier instant when clocks move backward.
+    # Use the first occurrence of a repeated hour when clocks move back.
     wall = datetime.combine(date, time.fromisoformat(clock))
     first = wall.replace(tzinfo=ZoneInfo(zone), fold=0)
+    # A time skipped when clocks jump forward changes after a round trip through UTC.
     if first.astimezone(UTC).astimezone(first.tzinfo).replace(tzinfo=None) != wall:
         return None
     return first
 
 
+# Use the day's time zone unless the activity specifies its own.
 def validate_item_clocks(start_date, day, timezone, start_time, end_time, title):
     if start_date is None:
         return
@@ -41,6 +45,7 @@ def validate_item_clocks(start_date, day, timezone, start_time, end_time, title)
             )
 
 
+# Recheck every timed activity when the trip moves to a new start date.
 def validate_trip_clocks(db, trip):
     rows = db.execute(
         select(ItineraryItem, TripDay)
@@ -58,12 +63,12 @@ def validate_trip_clocks(db, trip):
 
 
 def annotate_schedule(days, durations):
-    """Compute suggestions, never mutate a saved clock, position, or version."""
+    """Suggest times and flag overlaps without changing saved activities."""
     intervals = defaultdict(list)
     for day in days:
         travel_date = day["date"]
         zone = day["timezone"]
-        # Without a confirmed date, offset/DST conversions cannot be reliably projected.
+        # Until dates are set, daylight saving rules make cross-zone suggestions unreliable.
         clock_date = travel_date or (
             datetime(2000, 1, 1).date() + timedelta(days=day["day_number"] - 1)
         )
@@ -87,12 +92,14 @@ def annotate_schedule(days, durations):
             if travel_date and (
                 (item["start_time"] and start is None) or (item["end_time"] and end is None)
             ):
-                # Older records may contain a nonexistent wall time. Never fabricate its instant.
+                # Flag invalid local times in older entries and stop guessing from them.
                 item["clock_note"] = "當地時鐘跳時，請編輯時間。"
                 cursor = None
                 continue
             if start is None:
                 continue
+            # To suggest the next start, use the end time or add the activity's duration.
+            # Fall back to the place's duration, then to one hour.
             span = item["duration"] or durations.get(item["place_id"]) or 60
             start_utc = start.astimezone(UTC)
             end_utc = end.astimezone(UTC) if end else start_utc + timedelta(minutes=span)
@@ -109,6 +116,7 @@ def annotate_schedule(days, durations):
                 ):
                     item["clock_note"] = "當地時鐘回撥，重複的小時採第一次出現的時間。"
             if item["start_time"]:
+                # For overlaps, a start time alone counts as one minute regardless of place duration.
                 explicit_end = (
                     end_utc
                     if item["end_time"] or item["duration"]
@@ -119,6 +127,7 @@ def annotate_schedule(days, durations):
                 )
             cursor = end_utc
             cursor_zone = local_zone
+    # Compare dated activities across zones and undated ones only within the same zone.
     for group in intervals.values():
         furthest, previous = None, None
         for start, end, item in sorted(group, key=lambda entry: entry[0]):

@@ -1,4 +1,5 @@
-﻿param([Parameter(Mandatory = $true)][string]$Origin)
+﻿# Look for a WayToGo notification from this temporary local test site and try to open it.
+param([Parameter(Mandatory = $true)][string]$Origin)
 $ErrorActionPreference = 'Stop'
 $authority = ([uri]$Origin).Authority
 if ($authority -notmatch '^127\.0\.0\.1:\d+$') { throw 'Expected a disposable loopback origin' }
@@ -16,7 +17,7 @@ while ([DateTime]::UtcNow -lt $deadline) {
         foreach ($panel in $root.FindAll($scope::Children, $hostFilter)) {
             $candidate = $panel.FindFirst($scope::Descendants, $title)
             for ($i = 0; $null -ne $candidate -and $i -lt 5; $i++) {
-                # Do not act on a different profile, another site's toast, or an existing trip.
+                # Check the host and port before clicking a matching title.
                 $sender = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, $authority)
                 $current = $candidate.Current.Name
                 if ($current.Contains($authority) -or $candidate.FindFirst($scope::Descendants, $sender)) {

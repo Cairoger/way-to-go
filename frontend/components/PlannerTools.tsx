@@ -1,3 +1,4 @@
+// The planner offers daily forecasts, version history and a printable itinerary.
 'use client';
 import { useEffect, useState } from 'react';
 import { CloudSun, History, Printer } from 'lucide-react';
@@ -24,11 +25,15 @@ function condition(code: number) {
   if (code <= 86) return '陣雪';
   return '雷雨';
 }
+// Request a forecast for a dated day only if a stop has coordinates in the /places response.
 export function DayWeather({ day, places }: { day: TripDay; places: Place[] }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const location = day.items
     .map((i) => places.find((p) => p.id === i.place_id))
     .find((p) => p?.latitude != null);
+  // Track the date, the day's time zone and the first mapped stop still listed in /places.
+  // The server may use an earlier stop whose place was removed from that list.
+  // Changing only the activity's time zone does not trigger a new request.
   const dependency = [
     day.id,
     day.date,
@@ -86,6 +91,7 @@ type Revision = {
   actor: string;
   at: string;
 };
+// List changes to places and activities and offer restoration for records the user can edit.
 function RevisionList({
   tripId,
   refresh,
@@ -116,6 +122,7 @@ function RevisionList({
       live = false;
     };
   }, [tripId, refresh]);
+  // Lock the record and send both the expected current version and the older version to restore.
   async function restore(row: Revision) {
     if (!window.confirm(`將「${row.title}」復原至版本 ${row.version}？這次復原也會寫入歷史。`))
       return;
@@ -175,6 +182,7 @@ function RevisionList({
   );
 }
 
+// Build a short schedule or include addresses, local times and durations for each activity.
 export function printableDays(days: TripDay[], places: Place[], detailed: boolean) {
   return days.map((day) => ({
     heading: `Day ${day.day_number}${day.date ? ' · ' + day.date : ''}${day.title ? ' · ' + day.title : ''}`,
@@ -200,6 +208,7 @@ export function printableDays(days: TripDay[], places: Place[], detailed: boolea
     }),
   }));
 }
+// Let the user choose days and detail level before opening the browser’s print dialog.
 function PrintForm({ days, places }: { days: TripDay[]; places: Place[] }) {
   const [selected, setSelected] = useState(() => new Set(days.map((d) => d.id)));
   const [detail, setDetail] = useState(true);
@@ -210,7 +219,7 @@ function PrintForm({ days, places }: { days: TripDay[]; places: Place[] }) {
       setError('請允許開啟列印視窗。');
       return;
     }
-    // Only public itinerary fields are written, always as text nodes.
+    // Write shared itinerary fields as plain text so titles cannot insert HTML into the preview.
     preview.opener = null;
     const doc = preview.document;
     doc.documentElement.lang = 'zh-Hant';

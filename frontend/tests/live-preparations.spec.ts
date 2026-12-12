@@ -1,3 +1,5 @@
+// Compare what the owner and an invited guest see in tasks, bookings and mention alerts.
+
 import { expect, test, type Page } from '@playwright/test';
 
 function action(page: Page, name: string) {
@@ -63,6 +65,7 @@ test('真實登入、邀請、私人與共用任務、訂位授權及提及通�
     await expect(guest.getByRole('heading', { name: '私人行李清點' })).toBeVisible();
     await action(owner, '個人清單').click();
     await expect(owner.getByText('你的行前清單是空的')).toBeVisible();
+    // Check the API too, since a hidden task could still reach the wrong browser.
     const ownerTasks = await owner.request.get(tripPath + '/tasks');
     expect(ownerTasks.ok()).toBeTruthy();
     expect(await ownerTasks.text()).not.toContain('私人行李清點');
@@ -86,6 +89,7 @@ test('真實登入、邀請、私人與共用任務、訂位授權及提及通�
     expect(await guestBookings.text()).not.toContain('BOOK-TEST-ONLY');
     await action(owner, '編輯').click();
     const edit = owner.getByRole('dialog', { name: '編輯住宿' });
+    // Adding the guest to the stay should reveal the booking code to that guest.
     await edit.getByRole('checkbox', { name: guestName }).check();
     await edit.getByRole('button', { name: '儲存預訂' }).click();
     await expect(guest.getByText('訂位代號 BOOK-TEST-ONLY')).toBeVisible();
@@ -133,6 +137,7 @@ test('真實登入、邀請、私人與共用任務、訂位授權及提及通�
     await expect(inbox.getByText(new RegExp(tripName + '」提及你'))).toBeVisible();
     await inbox.getByRole('button', { name: '標為已讀' }).click();
     await expect(inbox.getByRole('button', { name: '標為已讀' })).toHaveCount(0);
+    // Reopen the inbox to check that the mention stays read and still links to the comment.
     await guest.reload();
     await action(guest, '通知中心').click();
     await expect(

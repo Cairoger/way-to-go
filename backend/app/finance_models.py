@@ -1,3 +1,5 @@
+# The trip ledger stores budgets, expenses, and repayments in one shared currency.
+
 from datetime import date, datetime
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
@@ -14,6 +16,7 @@ class FinanceLedger(Base):
     version: Mapped[int] = mapped_column(default=1)
 
 
+# Each limit applies to the entire trip, one member, or one category.
 class Budget(Base):
     __tablename__ = "budgets"
     __table_args__ = (
@@ -29,6 +32,7 @@ class Budget(Base):
     version: Mapped[int] = mapped_column(default=1)
 
 
+# Keep the rate and date used for a conversion so later quotes leave old expenses unchanged.
 class ExchangeRateSnapshot(Base):
     __tablename__ = "exchange_rate_snapshots"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -41,6 +45,7 @@ class ExchangeRateSnapshot(Base):
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# Store both the original amount and its converted value in each currency's smallest units.
 class Expense(Base):
     __tablename__ = "expenses"
     __table_args__ = (
@@ -64,6 +69,7 @@ class Expense(Base):
     version: Mapped[int] = mapped_column(default=1)
 
 
+# Payments record how much each person contributed up front.
 class ExpensePayer(Base):
     __tablename__ = "expense_payers"
     __table_args__ = (UniqueConstraint("expense_id", "user_id"),)
@@ -76,6 +82,7 @@ class ExpensePayer(Base):
     base_minor: Mapped[int] = mapped_column(BigInteger)
 
 
+# Shares record how much of the cost each person is responsible for.
 class ExpenseSplit(Base):
     __tablename__ = "expense_splits"
     __table_args__ = (UniqueConstraint("expense_id", "user_id"),)
@@ -89,6 +96,7 @@ class ExpenseSplit(Base):
     weight: Mapped[str] = mapped_column(String(32))
 
 
+# A repayment records who sent the money and who received it.
 class Settlement(Base):
     __tablename__ = "settlements"
     __table_args__ = (CheckConstraint("amount_minor > 0 AND from_user_id <> to_user_id"),)

@@ -1,3 +1,5 @@
+// Check where focus goes when the mobile menu closes, opens a dialog or switches to desktop.
+
 import { expect } from '@playwright/test';
 import { test } from './keyboard-browser';
 
@@ -58,6 +60,7 @@ test('手機側欄支援導覽與背景點按，切換桌面後可以正常操�
   await expect(trigger).toBeFocused();
 
   await trigger.click();
+  // The menu button disappears at desktop width, so focus needs a visible destination.
   await page.setViewportSize({ width: 1280, height: 820 });
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeHidden();

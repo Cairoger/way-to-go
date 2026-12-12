@@ -1,3 +1,5 @@
+# A trip copy includes the shared itinerary but leaves out passenger lists and booking codes.
+
 from typing import Annotated
 
 from fastapi import APIRouter, Header
@@ -20,6 +22,9 @@ class CopyTrip(Payload):
     version: int | None = Field(default=None, ge=1)
 
 
+# Copy shared tasks linked to a place or activity included in the new trip.
+# Copy a booking only if its activity was copied and the booking has not been cancelled.
+# Reset copied bookings to planned and clear their traveler lists.
 def copy_arrangements(db, source, target, user_id, places, items):
     for task in db.scalars(select(Task).where(Task.trip_id == source, Task.scope == "shared")):
         if task.place_id in places or task.item_id in items:
@@ -73,6 +78,7 @@ def copy_arrangements(db, source, target, user_id, places, items):
         )
 
 
+# Make the requester the only member and owner of the new trip.
 @router.post("/trips/{trip_id}/copy", status_code=201)
 def copy_trip(
     trip_id: str,
@@ -101,6 +107,7 @@ def copy_trip(
     db.add(destination)
     db.flush()
     db.add(Membership(trip_id=destination_id, user_id=actor.id, role="owner"))
+    # Map old IDs to new ones so copied activities point to days and places in the new trip.
     day_ids = {}
     for day in db.scalars(select(TripDay).where(TripDay.trip_id == trip_id)):
         day_ids[day.id] = uid()

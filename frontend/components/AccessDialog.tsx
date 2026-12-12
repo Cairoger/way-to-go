@@ -1,3 +1,4 @@
+// Let visitors sign in or use an invitation to join a trip.
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Compass, Link2, LogIn } from 'lucide-react';
@@ -28,6 +29,7 @@ export default function AccessDialog({
   const [error, setError] = useState('');
   const [localEnabled, setLocalEnabled] = useState(false);
   const busy = pending !== null;
+  // Show the local test login only when the server says it is enabled.
   useEffect(() => {
     if (mode !== 'login') return;
     let active = true;
@@ -40,6 +42,7 @@ export default function AccessDialog({
       active = false;
     };
   }, [mode]);
+  // Keep the current link and any request to create a trip across the Google sign-in redirect.
   async function signIn() {
     setPending('google');
     setError('');
@@ -55,6 +58,7 @@ export default function AccessDialog({
       setPending(null);
     }
   }
+  // Return the test account directly so the workspace can resume the pending action.
   async function signInLocally(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -72,6 +76,7 @@ export default function AccessDialog({
       setPending(null);
     }
   }
+  // Accept a link or a code and ask for a guest nickname only when nobody is signed in.
   async function join(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);

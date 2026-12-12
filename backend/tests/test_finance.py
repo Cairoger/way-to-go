@@ -1,3 +1,5 @@
+# Check how shared costs, exchange rates and repayments affect each member's balance.
+
 from datetime import date
 from decimal import Decimal
 
@@ -39,6 +41,7 @@ def test_budgets_settlements_and_idempotence(owner, guest, trip):
     assert (
         owner.post(root + "/expenses", json={**payload, "title": "重複識別碼"}).status_code == 409
     )
+    # Adding an estimate for the same amount should leave the actual debt unchanged.
     estimate = expense(a, b, kind="estimate")
     assert owner.post(root + "/expenses", json=estimate).status_code == 201
     state = guest.get(root + "/finance").json()
@@ -88,6 +91,7 @@ def test_fx_snapshot_precision_and_departed_history(owner, guest, trip, monkeypa
     root = "/api/v1/trips/" + trip["id"]
     a, b = [client.get("/api/v1/auth/me").json()["id"] for client in (owner, guest)]
 
+    # Use a fixed exchange rate so rounding stays predictable without a live quote.
     async def quote(source, target):
         assert (source, target) == ("JPY", "TWD")
         return "0.21999", date(2026, 11, 19)
@@ -128,6 +132,7 @@ def test_fx_snapshot_precision_and_departed_history(owner, guest, trip, monkeypa
     assert (
         data["expenses"][0]["created_by"] == b and data["expenses"][0]["rate"] == original["rate"]
     )
+    # The owner can update an old expense but cannot add a new one for a former member.
     assert owner.patch(url, json={**payload, "version": 2}).status_code == 200
     assert owner.post(root + "/expenses", json=payload).status_code == 422
     assert (

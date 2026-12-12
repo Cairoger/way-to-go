@@ -1,3 +1,4 @@
+// Connect pre-trip tasks and reservations to the activities on the itinerary.
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -32,6 +33,7 @@ type Task = {
   due_date: string | null;
   recurrence: 'none' | 'daily' | 'weekly' | 'monthly';
   period: number;
+  // Past rounds of a repeating task keep each person’s progress for that due date.
   completed_periods: {
     period: number;
     due_date: string;
@@ -47,6 +49,7 @@ type Task = {
 const priorities = { low: '低', normal: '一般', high: '高' };
 const states = { todo: '待處理', doing: '進行中', done: '已完成' };
 const cycleNames = { none: '不重複', daily: '每天', weekly: '每週', monthly: '每月' };
+// Set deadlines and repetition for a personal task or assign a shared task to trip members.
 function TaskEditor({
   task,
   scope,
@@ -68,12 +71,14 @@ function TaskEditor({
 }) {
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  // Keep former members in the choices so editing the task preserves their assignments.
   const people = [
     ...members.map((m) => ({ id: m.id, name: m.nickname })),
     ...(task?.assignees ?? [])
       .filter((p) => !members.some((m) => m.id === p.user_id))
       .map((p) => ({ id: p.user_id, name: p.nickname + '（已退出）' })),
   ];
+  // Assign personal tasks to the current user and shared tasks to the selected members.
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -203,6 +208,7 @@ function TaskEditor({
     </Modal>
   );
 }
+// Count completed tasks separately for the shared and personal lists.
 function Tasks({
   rows,
   days,
@@ -267,6 +273,7 @@ function Tasks({
       )}
       <div className="prep-list">
         {shown.map((t) => {
+          // Assignees can update their own progress even when they cannot edit the whole task.
           const mine = t.assignees.find((p) => p.user_id === userId);
           const edit = t.created_by === userId || (scope === 'shared' && trip.owner_id === userId);
           const link = [
@@ -398,6 +405,7 @@ function Tasks({
     </section>
   );
 }
+// Load only the selected section and the activities or places it can link to.
 export default function Preparation(props: PrepProps & { section: 'tasks' | 'bookings' }) {
   const { trip, section, refresh } = props;
   const [data, setData] = useState<{

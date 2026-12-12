@@ -1,3 +1,5 @@
+# Each guest can merge into a Google account only once.
+
 from datetime import datetime
 
 from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, String
@@ -13,5 +15,5 @@ class GuestMerge(Base):
     guest_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)
     account_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    # Private records of conflicting submissions and changed authorship. No trip API exposes this.
+    # Keep replaced ballots, duplicate passenger details and past authors out of trip API responses.
     history: Mapped[dict] = mapped_column(JSON)

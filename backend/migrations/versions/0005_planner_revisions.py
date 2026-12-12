@@ -12,6 +12,7 @@ depends_on = None
 def upgrade():
     op.add_column("itinerary_items", sa.Column("timezone", sa.String(64)))
     op.add_column("itinerary_items", sa.Column("deleted_at", sa.DateTime(timezone=True)))
+    # Use the record type, ID and version to identify a saved snapshot for restoration.
     op.create_table(
         "entity_revisions",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -30,6 +31,7 @@ def upgrade():
 
 
 def downgrade():
+    # Removing the deletion date would make discarded activities appear active again.
     if (
         op.get_bind()
         .execute(sa.text("SELECT 1 FROM itinerary_items WHERE deleted_at IS NOT NULL LIMIT 1"))

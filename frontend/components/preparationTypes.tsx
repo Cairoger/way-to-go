@@ -1,3 +1,4 @@
+// Task and booking forms share the trip details and activity choices defined here.
 import type { Member, Trip } from '../lib/trips';
 export type PrepProps = {
   trip: Trip;
@@ -8,6 +9,7 @@ export type PrepProps = {
   setError: (s: string) => void;
 };
 export type DayRef = { id: string; day_number: number; items: { id: string; title: string }[] };
+// Keep a removed activity in the options so an unrelated edit preserves the existing link.
 export function ItemOptions({ days, linkedId }: { days: DayRef[]; linkedId?: string | null }) {
   return (
     <>

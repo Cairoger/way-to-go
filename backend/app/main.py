@@ -1,3 +1,5 @@
+# This FastAPI app connects the trip APIs and applies shared checks to HTTP requests.
+
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -26,6 +28,7 @@ from . import (
 from .core import get_engine, public_origin
 
 
+# Check the site URL and database before accepting requests.
 @asynccontextmanager
 async def lifespan(app):
     public_origin()
@@ -51,6 +54,7 @@ for module in (
 app.include_router(realtime.router)
 
 
+# Include the request ID in every error handled here so clients can identify failed requests.
 def problem(request: Request, status: int, code: str, message: str):
     return JSONResponse(
         {"code": code, "message": message, "request_id": request.state.request_id},
@@ -58,6 +62,7 @@ def problem(request: Request, status: int, code: str, message: str):
     )
 
 
+# Give HTTP errors the same response format whether the route supplied text or a dictionary.
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
     detail = exc.detail
@@ -71,6 +76,7 @@ async def http_error(request: Request, exc: HTTPException):
     return problem(request, exc.status_code, "HTTP_ERROR", str(detail))
 
 
+# Report the first invalid field with a Chinese message the user can act on.
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
     first = exc.errors()[0]
@@ -86,11 +92,12 @@ async def integrity_error(request: Request, exc: IntegrityError):
     return problem(request, 409, "DATA_CONFLICT", "這筆資料已變更或重複，請重新載入後再試。")
 
 
-# Single API process per deployment. Keys expire so inactive clients take no permanent space.
+# One API process tracks recent requests in memory and periodically clears inactive entries.
 attempts: dict[tuple[str, str], deque[float]] = {}
 last_sweep = 0.0
 
 
+# Count requests over the last minute by client address and operation category.
 def rate_limited(request: Request):
     path = request.url.path
     if path.endswith("/place-search"):
@@ -125,6 +132,7 @@ def rate_limited(request: Request):
     return False
 
 
+# Check where writes come from and tell browsers to avoid caching API responses.
 @app.middleware("http")
 async def security(request: Request, call_next):
     request.state.request_id = str(uuid4())
@@ -146,6 +154,7 @@ async def security(request: Request, call_next):
     return response
 
 
+# Report success only if the database can answer a query.
 @app.get("/health", include_in_schema=False)
 def health():
     with get_engine().connect() as connection:

@@ -1,3 +1,5 @@
+# The planner requests daily weather from Open-Meteo when a trip date and location are known.
+
 import math
 import os
 import time
@@ -11,6 +13,7 @@ _cache = OrderedDict()
 _calls = deque()
 
 
+# Return an unavailable forecast if the date is outside the next 16 days or the request fails.
 async def forecast(date, lat, lon, zone):
     empty = {"available": False, "message": "尚無可用天氣預報"}
     endpoint = os.getenv("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
@@ -24,6 +27,7 @@ async def forecast(date, lat, lon, zone):
     if key in _cache and _cache[key][0] > now:
         _cache.move_to_end(key)
         return _cache[key][1]
+    # Count recent calls to stay within daily, hourly, and per-minute limits.
     while _calls and _calls[0] < now - 86400:
         _calls.popleft()
     if (
@@ -61,6 +65,7 @@ async def forecast(date, lat, lon, zone):
                 result = {"available": True, **values}
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
         pass
+    # Reuse forecasts for an hour but allow a retry after one minute when data is missing.
     _cache[key] = (now + (3600 if result["available"] else 60), result)
     if len(_cache) > 512:
         _cache.popitem(last=False)

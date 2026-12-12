@@ -1,3 +1,4 @@
+// Forward API and WebSocket requests to the backend through the frontend's own origin.
 const upstream = process.env.API_UPSTREAM || 'http://127.0.0.1:8000';
 const config = {
   output: 'standalone',

@@ -1,3 +1,5 @@
+# Trip members manage shared and personal tasks, flight bookings, and stays here.
+
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -38,6 +40,8 @@ class Version(Payload):
     version: int = Field(ge=1)
 
 
+# A recurring task needs the current due date to calculate the next deadline.
+# The next period starts as soon as the last assignee marks the task complete.
 class TaskInput(Payload):
     scope: Literal["shared", "personal"] = "shared"
     title: Title
@@ -65,6 +69,7 @@ class Progress(Version):
     state: State
 
 
+# Keep existing links to removed places and activities, but reject any new links to them.
 def check_links(db, trip_id, item_id, place_id=None, *, existing_item=None, existing_place=None):
     if item_id:
         item = db.get(ItineraryItem, item_id)
@@ -104,6 +109,7 @@ def assignments(db, task_id):
     return db.scalars(select(TaskAssignee).where(TaskAssignee.task_id == task_id)).all()
 
 
+# Combine everyone's progress into one task status and include files this member can read.
 def task_json(db, row, user_id, linked=None):
     people = db.execute(
         select(TaskAssignee, User.nickname)
@@ -162,6 +168,9 @@ def task_json(db, row, user_id, linked=None):
     }
 
 
+# Only the creator can change a personal task.
+# For shared tasks, only the creator or trip owner can edit the details or delete the task.
+# Each assignee can still update their own progress.
 def task_for_write(db, trip_id, task_id, actor, version, *, editing=False):
     trip = require_member(db, trip_id, actor.id, lock=True)
     row = db.get(Task, task_id)
@@ -177,6 +186,8 @@ def task_for_write(db, trip_id, task_id, actor, version, *, editing=False):
     return row
 
 
+# Keep existing progress and check membership for new assignees.
+# Only the creator can be assigned to a personal task.
 def save_assignees(db, row, ids):
     required = set(ids)
     if row.scope == "personal":
@@ -191,6 +202,7 @@ def save_assignees(db, row, ids):
         db.delete(existing[user_id])
 
 
+# Notify the whole trip of shared changes and only the creator of personal ones.
 async def finish_task(db, row, actor, action):
     audit(db, row.trip_id, actor.id, "task", row.id, action)
     db.commit()
@@ -201,6 +213,7 @@ async def finish_task(db, row, actor, action):
         await hub.publish_to(row.trip_id, row.created_by, event)
 
 
+# Show shared tasks and the viewer's own tasks, with undated tasks last.
 @router.get("/trips/{trip_id}/tasks")
 def list_tasks(trip_id: str, db: DB, user: Actor):
     require_member(db, trip_id, user.id)
@@ -213,6 +226,7 @@ def list_tasks(trip_id: str, db: DB, user: Actor):
     return [task_json(db, row, user.id, linked[row.id]) for row in db.scalars(query)]
 
 
+# Save the task, its assignees, and any attachments together.
 @router.post("/trips/{trip_id}/tasks", status_code=201)
 async def create_task(trip_id: str, body: TaskInput, db: DB, user: Actor, key: IdKey = None):
     require_member(db, trip_id, user.id, lock=True)
@@ -235,6 +249,8 @@ async def create_task(trip_id: str, body: TaskInput, db: DB, user: Actor, key: I
     return task_json(db, row, user.id)
 
 
+# Keep the original visibility and retain the existing frequency if recurrence is omitted.
+# A task that still repeats needs a due date in every edit.
 @router.put("/trips/{trip_id}/tasks/{task_id}")
 async def edit_task(trip_id: str, task_id: str, body: TaskEdit, db: DB, user: Actor):
     row = task_for_write(db, trip_id, task_id, user, body.version, editing=True)
@@ -263,6 +279,8 @@ async def edit_task(trip_id: str, task_id: str, body: TaskEdit, db: DB, user: Ac
     return task_json(db, row, user.id)
 
 
+# Each assignee updates their own status.
+# Once everyone finishes a recurring task, record the period and reset progress.
 @router.put("/trips/{trip_id}/tasks/{task_id}/progress")
 async def change_progress(trip_id: str, task_id: str, body: Progress, db: DB, user: Actor):
     row = task_for_write(db, trip_id, task_id, user, body.version)
@@ -286,6 +304,7 @@ async def change_progress(trip_id: str, task_id: str, body: Progress, db: DB, us
             if row.recurrence == "monthly":
                 month = row.due_date.month % 12 + 1
                 year = row.due_date.year + (month == 1)
+                # Use the original day so a short February does not shift later deadlines.
                 anchor = db.scalar(
                     select(TaskOccurrence.due_date).where(
                         TaskOccurrence.task_id == row.id, TaskOccurrence.period == 1
@@ -304,6 +323,7 @@ async def change_progress(trip_id: str, task_id: str, body: Progress, db: DB, us
     return task_json(db, row, user.id)
 
 
+# Check the editor and version before removing the task and its assignment records.
 @router.delete("/trips/{trip_id}/tasks/{task_id}", status_code=204)
 async def delete_task(trip_id: str, task_id: str, body: Version, db: DB, user: Actor):
     row = task_for_write(db, trip_id, task_id, user, body.version, editing=True)
@@ -317,6 +337,7 @@ class Passenger(Payload):
     baggage: str = Field(default="", max_length=180)
 
 
+# Require time zone offsets so flights across time zones have a clear order of events.
 class PublicFlightSegment(Payload):
     airline: str = Field(default="", max_length=100)
     number: Title
@@ -371,6 +392,7 @@ class Stay(PublicStay):
         return self
 
 
+# These shared fields describe a stay or a series of flights without traveler details.
 class PublicBooking(Payload):
     kind: Literal["flight", "stay"]
     title: Title
@@ -396,6 +418,7 @@ class PublicBooking(Payload):
         return self
 
 
+# Only the full booking form accepts a booking reference and traveler details.
 class BookingInput(PublicBooking):
     reference: str = Field(default="", max_length=100)
     segments: list[FlightSegment] = Field(default_factory=list, max_length=30)
@@ -416,6 +439,7 @@ def traveller_ids(segments, stay):
     )
 
 
+# Only the booking creator gets names for passengers who have left the trip.
 def departed_passenger_names(db, trip_id, bookings, viewer_id):
     ids = {
         passenger["user_id"]
@@ -439,6 +463,8 @@ def departed_passenger_names(db, trip_id, bookings, viewer_id):
     )
 
 
+# Show references only to the creator and travelers on this booking.
+# Each passenger's seat and baggage details are visible only to that passenger and the creator.
 def booking_json(db, row, user_id, *, public_editor=False, departed_names=None):
     authorized = user_id == row.created_by or user_id in traveller_ids(row.segments, row.stay)
     segments = []
@@ -484,6 +510,7 @@ def booking_json(db, row, user_id, *, public_editor=False, departed_names=None):
     return result
 
 
+# Let the trip owner maintain shared booking details once the creator has left.
 @router.get("/trips/{trip_id}/bookings")
 def list_bookings(trip_id: str, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id)
@@ -514,6 +541,7 @@ def list_bookings(trip_id: str, db: DB, user: Actor):
     ]
 
 
+# Reserve full edits and deletion for the creator, and check version and access on every write.
 def booking_for_write(db, trip_id, booking_id, user, version, *, public_only=False):
     trip = require_member(db, trip_id, user.id, lock=True)
     row = db.get(Booking, booking_id)
@@ -535,6 +563,7 @@ def booking_for_write(db, trip_id, booking_id, user, version, *, public_only=Fal
     return row
 
 
+# Former members can stay on the booking, but only current members can be added.
 def set_booking(db, row, body):
     check_links(db, row.trip_id, body.item_id, existing_item=row.item_id)
     data = body.model_dump(mode="json", exclude={"version"})
@@ -550,6 +579,7 @@ async def finish_booking(db, row, user, action):
     await hub.publish(row.trip_id, {"type": "booking.changed"})
 
 
+# Create the booking once and return the existing record if the same request is retried.
 @router.post("/trips/{trip_id}/bookings", status_code=201)
 async def create_booking(trip_id: str, body: BookingInput, db: DB, user: Actor, key: IdKey = None):
     require_member(db, trip_id, user.id, lock=True)
@@ -565,6 +595,7 @@ async def create_booking(trip_id: str, body: BookingInput, db: DB, user: Actor, 
     return booking_json(db, row, user.id)
 
 
+# Recheck linked activities and new travelers before applying the creator's changes.
 @router.put("/trips/{trip_id}/bookings/{booking_id}")
 async def edit_booking(trip_id: str, booking_id: str, body: BookingEdit, db: DB, user: Actor):
     row = booking_for_write(db, trip_id, booking_id, user, body.version)
@@ -574,6 +605,7 @@ async def edit_booking(trip_id: str, booking_id: str, body: BookingEdit, db: DB,
     return booking_json(db, row, user.id)
 
 
+# Remove the booking only after checking the creator's access and current version.
 @router.delete("/trips/{trip_id}/bookings/{booking_id}", status_code=204)
 async def delete_booking(trip_id: str, booking_id: str, body: Version, db: DB, user: Actor):
     row = booking_for_write(db, trip_id, booking_id, user, body.version)
@@ -581,6 +613,8 @@ async def delete_booking(trip_id: str, booking_id: str, body: Version, db: DB, u
     await finish_booking(db, row, user, "delete")
 
 
+# Public edits must keep the booking type and number of flight segments.
+# Callers must also keep segments in order because traveler details are matched by position.
 @router.put("/trips/{trip_id}/bookings/{booking_id}/public")
 async def update_public_booking(
     trip_id: str, booking_id: str, body: PublicBookingEdit, db: DB, user: Actor
@@ -591,7 +625,7 @@ async def update_public_booking(
     check_links(db, trip_id, body.item_id, existing_item=row.item_id)
     for field in ("title", "status", "price", "currency", "website", "item_id"):
         setattr(row, field, getattr(body, field))
-    # The input models reject all traveller identities, seats, baggage and booking references.
+    # Public edits exclude traveler IDs, seats, baggage, and booking references.
     row.segments = [
         old | leg.model_dump(mode="json")
         for old, leg in zip(row.segments, body.segments, strict=True)

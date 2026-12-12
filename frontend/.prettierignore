@@ -1,3 +1,4 @@
+# Skip dependencies, generated Next.js files and browser test results.
 next-env.d.ts
 .next/
 node_modules/

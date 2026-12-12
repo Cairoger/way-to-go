@@ -1,3 +1,4 @@
+/* Use a shared layout for trip totals, expense entries and payment forms. */
 .fn-root,
 .fn-form {
   display: grid;
@@ -86,6 +87,7 @@
   border-bottom: 0;
   padding-bottom: 0;
 }
+/* Point the arrow down when the entry opens to show its details. */
 .fn-entry summary {
   cursor: pointer;
   display: flex;
@@ -162,6 +164,7 @@
   padding: 0 0.3rem;
   font-weight: 650;
 }
+/* Allow long names to wrap beside each member's amount field. */
 .fn-member {
   flex-wrap: nowrap;
 }
@@ -184,6 +187,7 @@
   color: #315943;
   font-weight: 600;
 }
+/* Stack the fields and let entry summaries wrap on narrow screens. */
 @media (max-width: 580px) {
   .fn-fields {
     grid-template-columns: 1fr;

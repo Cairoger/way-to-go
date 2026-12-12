@@ -1,4 +1,4 @@
-"""On-demand search for geolocated Wikipedia entries, with an optional operator endpoint."""
+"""Place search returns Wikipedia pages with coordinates that the map can display."""
 
 import asyncio
 import os
@@ -16,6 +16,7 @@ _gate = asyncio.Lock()
 _next_request = 0.0
 
 
+# Limit how often each user can search and reuse results for the same query for one hour.
 async def search_public_places(query: str, user_id: str):
     global _next_request
     query = query.strip()
@@ -32,6 +33,7 @@ async def search_public_places(query: str, user_id: str):
         if cached and cached[0] > now:
             _cache.move_to_end(query)
             return cached[1]
+        # Space requests to the external service at least one second apart across users.
         if now < _next_request:
             fail(429, "search_rate", "搜尋服務忙碌，請稍候再試。")
         _next_request = now + 1

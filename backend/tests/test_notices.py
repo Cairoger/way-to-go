@@ -1,3 +1,5 @@
+# Check who receives mention alerts and when a device stops receiving push messages.
+
 import base64
 import json
 from time import time
@@ -56,6 +58,7 @@ def test_push_permission_delivery_and_gone(owner, guest, trip, monkeypatch):
     ).is_success
     requests = []
 
+    # Return HTTP 410 to simulate an expired subscription that the next mention must skip.
     class Provider:
         def __init__(self, **kwargs):
             pass
@@ -84,6 +87,7 @@ def test_push_permission_delivery_and_gone(owner, guest, trip, monkeypatch):
     assert (
         decoded["aud"] == "https://fcm.googleapis.com" and time() < decoded["exp"] < time() + 86400
     )
+    # Convert the two halves of the signature into the format the verifier expects.
     raw = base64.urlsafe_b64decode(sig + "===")
     signature = utils.encode_dss_signature(
         int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")

@@ -1,3 +1,4 @@
+## Alembic fills in the revision links and both migration steps when it creates a file.
 """ ${message} """
 
 from alembic import op

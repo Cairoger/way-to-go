@@ -1,3 +1,4 @@
+# Exclude test files, local databases, secrets and caches from the API build.
 __pycache__
 **/__pycache__/
 .pytest_cache

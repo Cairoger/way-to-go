@@ -1,4 +1,4 @@
-"""Exercise the installed release of Safari against the runner's disposable site."""
+"""Test sign-in, trip planning and offline reading in Safari on a temporary site."""
 
 import platform
 
@@ -39,6 +39,7 @@ def run(origin, username, password, invite_url, stop_site):
         visible("button.profile", username)
         print("PASS: signed-in account persisted after reload")
 
+        # Join with the signed-in account so Safari should skip the guest nickname field.
         browser.get(invite_url)
         css("[role=dialog] input[name=code]")
         wait.until(ec.invisibility_of_element_located((By.CSS_SELECTOR, "input[name=nickname]")))
@@ -54,7 +55,7 @@ def run(origin, username, password, invite_url, stop_site):
         click("日期協調")
         click("標記我的日期")
         field = css("input[name=start]")
-        # Use the ISO date value across macOS regional date-picker layouts.
+        # Set the ISO date directly because the order of date fields varies by region.
         browser.execute_script("arguments[0].value = '2027-05-04'", field)
         click("儲存標記")
         visible("[role=status].dc-feedback", "已儲存日期標記")
@@ -72,6 +73,7 @@ def run(origin, username, password, invite_url, stop_site):
         wait.until(lambda d: d.execute_script("return !!navigator.serviceWorker.controller"))
         trip_url = browser.current_url
         assert "trip=" in trip_url
+        # Close the original tab and stop the site to test a fresh offline visit.
         old_tab = browser.current_window_handle
         browser.switch_to.new_window("tab")
         fresh_tab = browser.current_window_handle

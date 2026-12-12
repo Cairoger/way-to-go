@@ -1,3 +1,4 @@
+// Manage flight and lodging bookings with separate controls for shared and private details.
 'use client';
 import { useState, type FormEvent } from 'react';
 import { BedDouble, ExternalLink, LockKeyhole, MapPin, Plane, Plus } from 'lucide-react';
@@ -67,6 +68,7 @@ function emptyLeg(): Leg {
     passengers: [],
   };
 }
+// Pair each local departure or arrival time with its own UTC offset.
 function Timestamp({
   title,
   value,
@@ -106,6 +108,7 @@ function Timestamp({
     </div>
   );
 }
+// Keep former passengers visible and add part of the user ID when names are missing or repeated.
 function flightPassengerLabels(
   members: Member[],
   passengers: Passenger[],
@@ -138,6 +141,7 @@ function flightPassengerLabels(
   return labels;
 }
 
+// Each flight segment has its own airports, times, passengers and seat assignments.
 function LegFields({
   leg,
   change,
@@ -155,6 +159,7 @@ function LegFields({
   remove?: () => void;
   publicOnly: boolean;
 }) {
+  // Remember the saved seat and baggage details if the editor removes and reselects a passenger.
   const [originalPassengers] = useState(leg.passengers);
   const choices = flightPassengerLabels(
     members,
@@ -266,6 +271,7 @@ function LegFields({
     </fieldset>
   );
 }
+// Collect either a list of flight segments or the details of one stay.
 function BookingEditor({
   initial,
   days,
@@ -292,6 +298,7 @@ function BookingEditor({
     [seq, setSeq] = useState(legs.length);
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  // Public edits omit the booking reference, passenger details and guest list.
   const publicOnly = initial?.can_edit_public === true;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -513,6 +520,7 @@ function BookingEditor({
     </Modal>
   );
 }
+// Show flights and stays in separate lists with editing options based on the user’s access.
 export default function Bookings({
   trip,
   userId,

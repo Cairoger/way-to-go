@@ -1,1 +1,1 @@
-"""WayToGo collaborative travel planner."""
+"""WayToGo lets trip members plan travel together."""

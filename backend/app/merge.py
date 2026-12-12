@@ -1,3 +1,5 @@
+# When a guest signs in to an existing Google account, combine their trip records.
+
 from collections import defaultdict
 from datetime import date
 
@@ -16,6 +18,7 @@ from .planning_models import EditLease, ItineraryItem, Place
 from .preparation_models import Booking, Task, TaskAssignee
 
 
+# Keep the earliest join date and preserve access if either account is still a member.
 def membership_union(db, trip, source, account):
     target = db.scalar(
         select(Membership).where(Membership.trip_id == trip.id, Membership.user_id == account)
@@ -40,6 +43,7 @@ def membership_union(db, trip, source, account):
     trip.version += 1
 
 
+# When both accounts voted in an open round, keep the newer ballot and record the older one.
 def merge_ballots(db, guest, account, history):
     entries = db.execute(
         select(Ballot, PollRound)
@@ -56,8 +60,7 @@ def merge_ballots(db, guest, account, history):
             ballot.version += 1
             continue
         if is_closed(round_):
-            # The two identities' already-published tallies are historical facts.
-            # No ballot can be cast or changed in this round after the merge.
+            # Keep both ballots so the published result of a closed round stays the same.
             continue
         guest_is_newer = as_utc(ballot.submitted_at) > as_utc(other.submitted_at)
         winner, superseded = (ballot, other) if guest_is_newer else (other, ballot)
@@ -82,6 +85,7 @@ def merge_ballots(db, guest, account, history):
         winner.user_id, winner.version = account, next_version
 
 
+# Fill only the dates where the Google account has no availability entry.
 def merge_availability(db, guest, account):
     for source in db.scalars(
         select(AvailabilityEntry).where(AvailabilityEntry.user_id == guest)
@@ -115,9 +119,10 @@ def merge_availability(db, guest, account):
                     status=source.status,
                 )
             )
-        # Keep original dated statements on the retired membership for provenance.
+        # Leave the guest's original dates intact for the record.
 
 
+# Keep the more advanced task status and combine duplicate travelers on each booking.
 def merge_tasks_and_bookings(db, trip_ids, guest, account, history):
     for assignment in db.scalars(select(TaskAssignee).where(TaskAssignee.user_id == guest)).all():
         task = db.get(Task, assignment.task_id)
@@ -175,13 +180,14 @@ def merge_tasks_and_bookings(db, trip_ids, guest, account, history):
             booking.version += 1
 
 
+# Move trip access and contributions to the Google account and revoke guest sessions.
 def merge_guest(db, source: User, target: User):
     guest, account = source.id, target.id
     if source.account_type != "guest" or target.account_type != "google" or guest == account:
         fail(409, "INVALID_MERGE", "無法合併這兩個帳號。")
     if db.scalar(select(GuestMerge.id).where(GuestMerge.guest_id == guest)):
         fail(409, "ALREADY_MERGED", "這個訪客身分已完成合併，請重新登入。")
-    # Serialize independent guest upgrades into this account and all writes in involved trips.
+    # Lock the account and its affected trips so other edits wait for the merge.
     db.scalar(select(User.id).where(User.id == account).with_for_update())
     trips = db.scalars(
         select(Trip)
@@ -206,6 +212,7 @@ def merge_guest(db, source: User, target: User):
             "guest_merge",
             {"original_user_id": guest},
         )
+    # Transfer editing rights and release locks held by the guest's browser.
     for model in (Place, ItineraryItem, Poll):
         db.execute(
             update(model)
@@ -237,6 +244,7 @@ def merge_guest(db, source: User, target: User):
         .where(TripFile.owner_id == guest)
         .values(owner_id=account, version=TripFile.version + 1)
     )
+    # Move each file permission once, even if both accounts could read the file.
     for grant in db.scalars(select(FilePermission).where(FilePermission.user_id == guest)).all():
         if db.scalar(
             select(FilePermission.id).where(
@@ -258,12 +266,13 @@ def merge_guest(db, source: User, target: User):
         )
         if not other:
             budget.target, budget.version = account, budget.version + 1
-        # Conflicting original personal budgets remain private on the retired identity.
+        # If the account already has a budget, leave the guest's budget private.
     db.execute(
         update(FinanceLedger)
         .where(FinanceLedger.trip_id.in_(trip_ids))
         .values(version=FinanceLedger.version + 1)
     )
+    # Keep a mention unread if either account still has it marked as unread.
     for notice in db.scalars(select(Notice).where(Notice.user_id == guest)).all():
         other = db.scalar(
             select(Notice).where(Notice.user_id == account, Notice.comment_id == notice.comment_id)

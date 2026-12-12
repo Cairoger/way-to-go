@@ -1,5 +1,7 @@
+# Use the app's database settings and models to run Alembic migrations.
 from alembic import context
 
+# Import each model module so Alembic sees all tables when it compares the schema.
 from app import (  # noqa: F401
     availability_models,
     decisions_models,
@@ -15,6 +17,7 @@ from app.models import Base
 
 
 def run():
+    # Offline mode prints SQL, while online mode connects to the database to run migrations.
     if context.is_offline_mode():
         context.configure(url=get_engine().url, target_metadata=Base.metadata, literal_binds=True)
         with context.begin_transaction():

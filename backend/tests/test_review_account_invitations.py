@@ -1,3 +1,5 @@
+# Check profile updates, creator details after ownership changes and invitation retries.
+
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -55,6 +57,7 @@ def test_concurrent_profile_saves_accept_one_version(owner, guest, trip):
     profile = "/api/v1/auth/me"
     original = owner.get(profile).json()
     session = owner.cookies.get(COOKIE)
+    # Let two tabs submit different nicknames for the same profile version at once.
     gate = Barrier(2)
 
     def save(name):
@@ -93,5 +96,6 @@ def test_invitation_retries_preserve_one_working_code(owner, client, trip):
     assert second.json()["id"] != first.json()["id"]
     with make_session() as db:
         assert all(row.token_hash != first.json()["code"] for row in db.scalars(select(Invitation)))
+    # Replaying the original request must never bring back a revoked invitation.
     assert owner.delete(path + "/" + first.json()["id"]).is_success
     assert owner.post(path, json={"days": 2}, headers=headers).status_code == 410

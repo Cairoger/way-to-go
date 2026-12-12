@@ -1,3 +1,5 @@
+// Sign in once per Playwright worker and reuse its owner session across tests.
+
 import { expect, test as base, type BrowserContext } from '@playwright/test';
 
 const { E2E_DISPOSABLE, E2E_LOCAL_USERNAME, E2E_LOCAL_PASSWORD } = process.env;
@@ -7,7 +9,6 @@ export const hasDisposableOwner = Boolean(
 
 type OwnerCookies = Awaited<ReturnType<BrowserContext['cookies']>>;
 
-// Only the built-in page receives the owner session. Additional guest contexts start anonymous.
 export const test = base.extend<object, { ownerCookies: OwnerCookies }>({
   ownerCookies: [
     async ({ playwright }, provide, workerInfo) => {
@@ -20,6 +21,7 @@ export const test = base.extend<object, { ownerCookies: OwnerCookies }>({
             data: { username: E2E_LOCAL_USERNAME, password: E2E_LOCAL_PASSWORD },
           });
         let response = await login();
+        // Retry once if the server asks us to wait for at most a minute.
         if (response.status() === 429) {
           const delay = Number(response.headers()['retry-after']);
           if (Number.isInteger(delay) && delay > 0 && delay <= 60) {
@@ -37,6 +39,8 @@ export const test = base.extend<object, { ownerCookies: OwnerCookies }>({
     },
     { scope: 'worker', timeout: 100_000 },
   ],
+  // Every tab in the default browser context shares the owner's cookies.
+  // Create a separate context for each guest session.
   page: async ({ page, ownerCookies }, provide) => {
     await page.context().addCookies(ownerCookies);
     await provide(page);

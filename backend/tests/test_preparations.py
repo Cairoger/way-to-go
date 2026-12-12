@@ -1,3 +1,5 @@
+# Check which task and booking details each trip member can see or change.
+
 from conftest import browser
 
 from app.core import make_session
@@ -27,6 +29,7 @@ def test_existing_task_and_booking_links_survive_item_removal(owner, trip):
     with make_session() as db:
         db.get(ItineraryItem, item).deleted_at = utcnow()
         db.commit()
+    # Removing an activity preserves existing links and blocks new links to that activity.
     assert owner.post(base + "/tasks", json=task).status_code == 422
     assert owner.post(base + "/bookings", json=stay).status_code == 422
     assert (
@@ -119,6 +122,7 @@ def test_reservation_privacy_and_edits(owner, guest, invitation, trip):
         assert observer.post(
             "/api/v1/auth/guest", json={"code": invitation["code"], "nickname": "另一位旅伴"}
         ).is_success
+        # Compare what a passenger and another trip member can see on the same flight.
         public = observer.get(base).json()[0]
         assert "reference" not in public and all(
             set(p) == {"user_id"} for p in public["segments"][0]["passengers"]
@@ -229,6 +233,7 @@ def test_owner_maintains_departed_creators_public_booking_only(owner, guest, inv
             == 422
         )
         assert owner.put(hotel_url, json=hotel | {"version": 1, "title": "海景旅館"}).is_success
+        # Read back the booking as a passenger to catch private details lost during public edits.
         private = {r["kind"]: r for r in passenger.get(base).json()}
         assert (
             private["flight"]["title"] == "去程已確認"
@@ -278,6 +283,7 @@ def test_departed_flight_names_are_scoped_to_creator_and_booking(owner, guest, i
         assert created.status_code == 201, created.text
         booking_id = created.json()["id"]
         assert created.json()["departed_passenger_names"] == {}
+        # Put only the first passenger on another booking to detect names leaking across bookings.
         other = guest.post(
             bookings, json=payload | {"segments": [leg | {"passengers": people[:1]}]}
         )

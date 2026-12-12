@@ -1,3 +1,4 @@
+/* Share spacing and controls across the daily itinerary, place list, map and edit forms. */
 .wp-planner,
 .wp-dialog {
   color: #23382f;
@@ -58,6 +59,7 @@
   opacity: 0.55;
   cursor: default;
 }
+/* Let travelers scroll through days without squeezing their labels. */
 .wp-day-tabs {
   display: flex;
   gap: 0.5rem;
@@ -109,6 +111,7 @@
 .wp-day-title > svg {
   color: #3d6e53;
 }
+/* Line up times, activity icons, details and actions in separate columns. */
 .wp-timeline {
   margin: 0;
   padding: 0 1.25rem;
@@ -195,6 +198,7 @@
   flex-wrap: wrap;
   gap: 0.12rem;
 }
+/* Highlight the drop target and let users drag by the handle or swipe the row to scroll. */
 .wp-planner [data-touch-over] {
   outline: 2px solid #316b53;
   outline-offset: -2px;
@@ -295,6 +299,7 @@
   margin: 0 0 0.8rem;
   font-size: 0.9rem;
 }
+/* Fit as many place cards as the available width allows. */
 .wp-place-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
@@ -335,6 +340,7 @@
   color: #576958;
   padding-bottom: 0.65rem;
 }
+/* Size the map to the screen with a minimum height for reading labels and an upper limit. */
 .wp-map {
   height: clamp(19rem, 48vh, 33rem);
   width: 100%;
@@ -369,6 +375,7 @@
   font-weight: 700;
   box-shadow: 0 1px 4px #0005;
 }
+/* Keep long editing forms scrollable inside the dialog. */
 .wp-dialog {
   width: min(32rem, calc(100vw - 1.5rem));
   max-height: min(86vh, 49rem);
@@ -511,6 +518,7 @@
   color: #fff;
   border-radius: 0.5rem;
 }
+/* Move the action buttons below the activity details on narrow screens. */
 @media (max-width: 600px) {
   .wp-timeline {
     padding: 0 0.8rem;

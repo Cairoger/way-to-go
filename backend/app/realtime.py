@@ -1,3 +1,5 @@
+# Trip members receive live updates and see who is online through a WebSocket.
+
 import asyncio
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -18,13 +20,14 @@ class Connection:
 
     def notify(self, event: dict):
         if self.updates.full():
-            # Clients refetch after each invalidation. Coalesce a slow client's backlog.
+            # Ask a slow client to reload the latest data instead of sending every missed update.
             while not self.updates.empty():
                 self.updates.get_nowait()
             self.updates.put_nowait({"type": "resync"})
         self.updates.put_nowait(event)
 
 
+# Group connections by trip so updates can reach the whole group or one member's tabs.
 class Hub:
     def __init__(self):
         self.connections: dict[str, set[Connection]] = defaultdict(set)
@@ -61,6 +64,7 @@ def identify(token: str | None, trip_id: str):
         return login.user_id, login.id
 
 
+# Check the site and membership before accepting a connection.
 @router.websocket("/ws/trips/{trip_id}")
 async def subscribe(socket: WebSocket, trip_id: str):
     if socket.headers.get("origin") != public_origin():
@@ -76,6 +80,7 @@ async def subscribe(socket: WebSocket, trip_id: str):
     hub.connections[trip_id].add(connection)
     await hub.presence(trip_id)
 
+    # Recheck access before every update, including heartbeats during quiet periods.
     async def send_updates():
         while True:
             try:
@@ -92,7 +97,7 @@ async def subscribe(socket: WebSocket, trip_id: str):
             message = await socket.receive()
             if message["type"] == "websocket.disconnect":
                 return
-            # The server only accepts a heartbeat. Edits go through the REST API.
+            # Clients can send only a ping here because edits go through the REST API.
             if message.get("text") != "ping":
                 await socket.close(code=1008)
                 return
@@ -100,6 +105,7 @@ async def subscribe(socket: WebSocket, trip_id: str):
                 await socket.close(code=4403)
                 return
 
+    # Stop both tasks as soon as either side of the connection closes.
     async def until_closed(run, group):
         try:
             await run()

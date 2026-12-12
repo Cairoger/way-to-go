@@ -1,3 +1,4 @@
+// Apply the Next.js lint rules to source files and skip generated output.
 import { defineConfig, globalIgnores } from 'eslint/config';
 import next from 'eslint-config-next/core-web-vitals';
 export default defineConfig([

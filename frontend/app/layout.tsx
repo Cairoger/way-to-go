@@ -1,3 +1,4 @@
+// Set the page language, mobile viewport and app icons for the whole site.
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 export const metadata: Metadata = {

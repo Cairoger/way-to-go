@@ -1,3 +1,5 @@
+// Measure how quickly shared comments appear and check what readers see after reconnecting.
+
 import { expect, test, type APIResponse, type BrowserContext } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 
@@ -39,6 +41,7 @@ async function join(contexts: BrowserContext[]) {
     await p.getByRole('button', { name: '討論', exact: true }).click();
     await expect(p.getByLabel('新增留言')).toBeVisible();
   }
+  // Start timing only after every page shows all members online.
   await Promise.all(
     pages.map((p) =>
       expect(p.getByText(contexts.length + ' 人在線', { exact: false })).toBeVisible(),
@@ -71,6 +74,7 @@ test('五名旅伴同時留言，連續 20 次編輯自動顯示在其他四頁'
     );
     expect(committed).toHaveLength(5);
     let message = posts[0];
+    // Each of the 20 edits produces four timings, one for each other reader.
     const measurements: { edit: number; observer: number; ms: number }[] = [];
     for (let edit = 1; edit <= 20; edit++) {
       const content = '同步編輯第 ' + edit + ' 次';
@@ -130,7 +134,7 @@ test('雙人討論斷線後自動重連並補讀遺漏留言', async ({ browser,
   ]);
   try {
     const guest = contexts[1];
-    // Close the actual trip socket, leaving both page instances and the API running.
+    // Close only the guest's trip socket so the owner can post while the guest reconnects.
     await guest.addInitScript(() => {
       const Native = window.WebSocket;
       window.WebSocket = class extends Native {

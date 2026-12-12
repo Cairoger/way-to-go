@@ -1,3 +1,5 @@
+// Launch WebKit on macOS with full Tab navigation without changing system settings.
+
 import { test as base } from '@playwright/test';
 import { join } from 'node:path';
 

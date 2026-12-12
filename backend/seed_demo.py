@@ -1,4 +1,4 @@
-"""Create a private demo trip. Run after `alembic upgrade head`."""
+"""Run this script after alembic upgrade head to create a private demo trip."""
 
 import argparse
 import secrets
@@ -11,6 +11,7 @@ from app.planning import append_item
 from app.planning_models import Candidate, Place, TripDay
 
 
+# Create the itinerary, poll and invitation together so a failure leaves no partial trip.
 def seed_demo(owner_id=None, hours=24):
     origin = public_origin()
     if not 1 <= hours <= 168:
@@ -21,7 +22,7 @@ def seed_demo(owner_id=None, hours=24):
             if not owner or owner.account_type != "google":
                 raise ValueError("找不到指定的 Google 使用者，請確認帳號已登入過本站。")
         else:
-            # An unclaimable curator holds the sample entries. The CLI issues only a member invitation.
+            # The guest owns the examples, while the invitation gives visitors member access.
             owner = User(account_type="guest", nickname="示範行程編輯")
             db.add(owner)
             db.flush()
@@ -48,6 +49,7 @@ def seed_demo(owner_id=None, hours=24):
             ("漁光島", 22.9781, 120.1560, "安平區漁光路", 1, "16:30"),
         ]
         places = []
+        # Use the same place records for the shortlist, daily schedule and poll options.
         for name, latitude, longitude, address, day_index, start in stops:
             place = Place(
                 trip_id=trip.id,
@@ -100,6 +102,7 @@ def seed_demo(owner_id=None, hours=24):
                 content="想去哪裡看夕陽？歡迎新增景點，或在投票中提出想法。",
             )
         )
+        # Keep only the code's hash in the database and return the full invitation link once.
         code = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(12))
         db.add(
             Invitation(

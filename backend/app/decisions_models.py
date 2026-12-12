@@ -1,3 +1,5 @@
+# These tables store trip discussions and the rounds, options, and votes for each poll.
+
 from datetime import datetime
 
 from sqlalchemy import (
@@ -25,6 +27,7 @@ class Poll(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
 
 
+# Each round keeps its own rules and deadline so later rounds preserve earlier results.
 class PollRound(Base):
     __tablename__ = "poll_rounds"
     __table_args__ = (
@@ -56,6 +59,7 @@ class PollOption(Base):
     ordinal: Mapped[int] = mapped_column(Integer)
 
 
+# Each member has one ballot per round, tied to the options available when they voted.
 class Ballot(Base):
     __tablename__ = "ballots"
     __table_args__ = (UniqueConstraint("round_id", "user_id"),)
@@ -67,6 +71,7 @@ class Ballot(Base):
     options_version: Mapped[int] = mapped_column(Integer)
 
 
+# A choice can carry a rating or rank depending on the voting rules.
 class BallotChoice(Base):
     __tablename__ = "ballot_choices"
     __table_args__ = (
@@ -81,6 +86,7 @@ class BallotChoice(Base):
     rank: Mapped[int | None]
 
 
+# Link each winning option to a day once so retries cannot duplicate a planned activity.
 class PollAdoption(Base):
     __tablename__ = "poll_adoptions"
     __table_args__ = (UniqueConstraint("option_id", "day_id"),)
@@ -92,6 +98,7 @@ class PollAdoption(Base):
     )
 
 
+# Replies point to their parent comment so the client can rebuild the conversation.
 class Comment(Base):
     __tablename__ = "comments"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)

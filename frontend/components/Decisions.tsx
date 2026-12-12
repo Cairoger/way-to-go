@@ -1,3 +1,4 @@
+// Trip members can vote on dates and places or discuss plans in comment threads.
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -114,6 +115,8 @@ function formData(event: FormEvent<HTMLFormElement>) {
   return new FormData(event.currentTarget);
 }
 
+// All bars use the ballot count times the maximum score per ballot for one option.
+// The count includes ballots cast before a new option was added.
 function Results({ round }: { round: Round }) {
   const results = round.results;
   if (!results) return null;
@@ -168,14 +171,15 @@ function Results({ round }: { round: Round }) {
 const optionLength = 150;
 
 function labelKey(label: string) {
-  // Fold each code point independently: Python casefold expands letters (ẞ/ß → ss)
-  // and treats sigma the same inside a word or at its end.
+  // Fold each character’s case so ß matches ss and σ matches ς.
+  // Trim surrounding spaces and apply NFKC so full-width letters match their narrow forms.
   const folded = Array.from(label, (char) => char.toLowerCase().toUpperCase().toLowerCase()).join(
     '',
   );
   return folded.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, '').normalize('NFKC');
 }
 
+// Compare the entire normalized label to find duplicates.
 function repeatedLabels(labels: string[]) {
   const seen = new Set<string>();
   const repeated = new Set<string>();
@@ -188,7 +192,8 @@ function repeatedLabels(labels: string[]) {
 }
 
 function fitOption(text: string, suffix = '') {
-  // HTML maxlength counts UTF-16 units. Keep the entire suffix and any final emoji intact.
+  // Leave room for the suffix within the HTML length limit, which counts UTF-16 units.
+  // Drop the last UTF-16 unit if the cut splits a character in two.
   return (
     text
       .slice(0, optionLength - suffix.length)
@@ -197,6 +202,7 @@ function fitOption(text: string, suffix = '') {
   );
 }
 
+// Distinguish places with the same name by adding the address or city before trying an ID.
 function pollCandidates(places: Place[]) {
   const eligible = places.filter((place) => place.candidate);
   const namesakes = repeatedLabels(eligible.map((place) => place.name));
@@ -216,8 +222,8 @@ function pollCandidates(places: Place[]) {
       !repeatedOptions.has(labelKey(choice.label))
     )
       return choice;
-    // This short place ID stays the same when the user changes selection order.
-    // Reserve ordinary labels too, so a place named like a generated label still works.
+    // Use the place ID so selecting places in a different order keeps the same labels.
+    // Check each new label against both existing names and earlier generated labels.
     for (let attempt = 1; ; attempt++) {
       const marker = '（#' + choice.id.slice(0, 8) + (attempt === 1 ? '' : '-' + attempt) + '）';
       const description = choice.description + marker;
@@ -230,6 +236,7 @@ function pollCandidates(places: Place[]) {
   });
 }
 
+// Build the first poll round from saved places or typed choices and an optional deadline.
 function CreatePoll({
   tripId,
   places,
@@ -256,6 +263,7 @@ function CreatePoll({
   async function submit(event: FormEvent<HTMLFormElement>) {
     const data = formData(event);
     const deadline = String(data.get('deadline') || '');
+    // Keep the selected places first and add each nonempty line as a separate choice.
     const entries = customOptions
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -380,6 +388,7 @@ function CreatePoll({
   );
 }
 
+// Keep the voter’s order and append any options added since the last vote.
 function RankedChoices({ round }: { round: Round }) {
   const [order, setOrder] = useState(round.my_choices);
   const ids = [...order, ...round.options.map((o) => o.id).filter((id) => !order.includes(id))];
@@ -421,6 +430,7 @@ function RankedChoices({ round }: { round: Round }) {
   );
 }
 
+// Show the latest round first and keep earlier results available when voting reopens.
 function PollCard({
   poll,
   userId,
@@ -436,8 +446,10 @@ function PollCard({
   const [editing, setEditing] = useState<{ round: Round; version: number } | null>(null);
   const path = '/polls/' + poll.id;
   const author = poll.editable_by === userId;
+  // A closed round needs a single winner before members can add it to a day.
   const winners = round.results?.winners ?? [];
   const version = poll.version;
+  // Send both versions so the server can detect changes to the poll or this member’s ballot.
   async function submitVote(event: FormEvent<HTMLFormElement>) {
     const data = formData(event);
     await save(
@@ -457,6 +469,7 @@ function PollCard({
       '已儲存你的選票',
     );
   }
+  // Update the rules using the poll version from when the editor opened.
   async function submitEdit(event: FormEvent<HTMLFormElement>) {
     const data = formData(event);
     const deadline = String(data.get('deadline') || '');
@@ -697,6 +710,7 @@ function PollCard({
   );
 }
 
+// Use one draft for a new comment, a reply or an edit to an existing comment.
 function Discussion({
   comments,
   members,
@@ -723,12 +737,14 @@ function Discussion({
     const id = location.hash.match(/^#comment-([a-f0-9-]{36})$/i)?.[1];
     if (id) document.getElementById('comment-' + id)?.focus();
   }, []);
+  // Look up the latest nickname by ID and fall back to the name stored in the mention.
   function renderMentions(content: string) {
     return content.replace(
       /@\[([^\]\n]{1,100})\]\(([\da-f-]{36})\)/gi,
       (_, name, id) => '@' + (members.find((m) => m.id === id)?.nickname ?? name),
     );
   }
+  // Include the member ID in each mention to tell people with the same nickname apart.
   function addMention(id: string) {
     const member = members.find((m) => m.id === id);
     if (!member || !input.current) return;
@@ -752,6 +768,7 @@ function Discussion({
     setDraft(type === 'edit' ? comment.content : '');
     input.current?.focus();
   }
+  // Upload images as drafts first and keep their IDs if saving the comment fails.
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
@@ -975,6 +992,7 @@ function Discussion({
 
 type Data = { polls: Poll[]; comments: Comment[]; days: Day[]; places: Place[] };
 
+// The polls tab needs places and days for voting and scheduling, while discussion needs comments.
 function DecisionsView({
   tripId,
   section,
@@ -1022,6 +1040,7 @@ function DecisionsView({
       active = false;
     };
   }, [source, section, refresh, revision]);
+  // Refresh after the nearest deadline and cap long waits at the browser timer limit.
   useEffect(() => {
     const deadlines =
       data?.polls.flatMap((p) => {
@@ -1033,6 +1052,7 @@ function DecisionsView({
     const timer = setTimeout(() => setRevision((n) => n + 1), Math.min(delay, 2147483647));
     return () => clearTimeout(timer);
   }, [data]);
+  // Block duplicate submissions immediately, before React disables the form.
   const save: Save = async (url, method, body, message) => {
     if (inFlight.current) return false;
     inFlight.current = true;
@@ -1114,6 +1134,7 @@ function DecisionsView({
   );
 }
 
+// Reset local drafts when the trip, account or section changes.
 export default function Decisions(props: Props) {
   return <DecisionsView key={[props.tripId, props.userId, props.section].join('/')} {...props} />;
 }

@@ -1,3 +1,5 @@
+// Check accessibility at two screen sizes and resolve competing nickname edits across tabs.
+
 import { expect, test, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -78,6 +80,7 @@ test('雙分頁暱稱衝突保留輸入，重讀後可儲存並在重登和旅�
       data: { username: process.env.E2E_LOCAL_USERNAME, password: process.env.E2E_LOCAL_PASSWORD },
     });
   const original = await (await signIn()).json();
+  // The editing tabs share an account while a guest checks the public member list.
   const otherTab = await page.context().newPage();
   const guest = await browser.newContext({ baseURL });
   const firstName = '顯示名稱甲';
@@ -139,6 +142,7 @@ test('雙分頁暱稱衝突保留輸入，重讀後可儲存並在重登和旅�
     await otherTab.getByRole('button', { name: '重新讀取最新暱稱' }).click();
     await expect(otherTab.getByRole('status')).toContainText(firstName);
     await expect(otherTab.getByLabel('顯示暱稱')).toHaveValue(secondName);
+    // Retry the preserved draft with the latest profile version.
     const retry = await save(otherTab);
     expect(retry.status()).toBe(200);
     expect(await retry.json()).toMatchObject({
@@ -163,6 +167,7 @@ test('雙分頁暱稱衝突保留輸入，重讀後可儲存並在重登和旅�
     await expect(page.locator('button.profile')).toContainText(secondName);
   } finally {
     await guest.close();
+    // Restore the shared test account's original nickname even if an assertion failed.
     const latest = await (await signIn()).json();
     expect(
       (

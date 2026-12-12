@@ -1,3 +1,5 @@
+// Move activities with a mouse or touch and reload to verify that the order was saved.
+
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { hasDisposableOwner, test } from './disposable-owner';
 
@@ -39,6 +41,7 @@ test('滑鼠跨日拖曳及同日排序在重載後保留', async ({ page }) => 
   await meeting.dragTo(lunch);
   await expect(page.locator('.wp-timeline h4')).toHaveText(['車站集合', '午餐']);
 
+  // Repeating the same drop should skip both the edit lock and the move request.
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() === 'POST' && /\/(edit-leases|move)$/.test(request.url()))
@@ -82,6 +85,7 @@ test('手機可長按活動跨日、使用把手排序與取消拖曳', async ({
         (y) => window.scrollBy(0, y - innerHeight / 2),
         (initial.y + destination.y) / 2,
       );
+      // Recalculate both touch points after scrolling and check that neither is covered.
       const a = await point(source),
         b = await point(target);
       for (const [element, p] of [
@@ -116,7 +120,7 @@ test('手機可長按活動跨日、使用把手排序與取消拖曳', async ({
     await gesture(grip, dayTwo, false, true);
     await expect(dayTwo).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.wp-timeline h4')).toHaveText(['車站集合']);
-    // A regular swipe on the activity must still scroll instead of changing its date.
+    // Swiping the title without a long press should leave the activity on the same day.
     await gesture(title, dayTwo, false);
     await expect(dayTwo).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.wp-timeline h4')).toHaveText(['車站集合']);

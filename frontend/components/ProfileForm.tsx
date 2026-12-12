@@ -1,3 +1,4 @@
+// Save nickname edits against the profile version that the user started with.
 'use client';
 import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/api';
@@ -31,6 +32,7 @@ export default function ProfileForm({ user, onSaved }: { user: User; onSaved: (u
       setBusy(false);
     }
   }
+  // After a conflict, show the latest saved nickname while keeping the draft in the input.
   async function reloadProfile() {
     setBusy(true);
     try {

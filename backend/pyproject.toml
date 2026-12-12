@@ -1,7 +1,9 @@
+# Let pytest import the app from the backend directory and collect tests under tests/.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 
+# Match the Python version used by the API container.
 [tool.ruff]
 target-version = "py312"
 line-length = 100

@@ -1,17 +1,18 @@
+// Save a read-only itinerary on this device for the current account.
 import type { Place, TripDay } from '../components/plannerTypes';
 import { api } from './api';
 import { formatDates, type Trip } from './trips';
 
-// Only the explicitly selected fields below are available to the offline reader.
-// Keep these keys in sync with public/offline-reader.js.
+// The offline reader in public/offline-reader.js uses the same storage keys.
 const identity = 'waytogo.offline.account';
 const prefix = 'waytogo.offline.trip.';
 
+// Clear saved copies on sign-out or account change and remove trips the user can no longer see.
 export function syncOfflineAccount(userId: string | null, trips?: Trip[]) {
   try {
     const allowed = trips && new Set(trips.filter((t) => !t.deleted_at).map((t) => t.id));
     const changed = localStorage.getItem(identity) !== userId;
-    // Another tab can log out or switch identities while the trip list is in flight.
+    // Ignore the trip list if another tab switched accounts while it was loading.
     if (trips && changed) return;
     if (!userId || changed) localStorage.removeItem(identity);
     for (const key of Object.keys(localStorage)) {
@@ -43,10 +44,11 @@ export function offlineSavedAt(userId: string, tripId: string): string | null {
   }
 }
 
+// Check that the offline reader is ready before downloading the latest itinerary.
 export async function saveOfflineTrip(userId: string, tripId: string) {
   if (!('serviceWorker' in navigator)) throw new Error('此瀏覽器無法儲存離線旅程。');
   const registration = await navigator.serviceWorker.register('/sw.js');
-  // On upgrade the old worker can already be active. Wait for the new reader shell.
+  // An older worker may still be active while the new reader installs.
   const installing = registration.installing || registration.waiting;
   if (installing && installing.state !== 'activated') {
     await new Promise<void>((resolve, reject) => {
@@ -69,9 +71,11 @@ export async function saveOfflineTrip(userId: string, tripId: string) {
     api<TripDay[]>(base + '/days'),
     api<Place[]>(base + '/places'),
   ]);
+  // Verify both the server session and the account on this device before saving.
   if (account.id !== userId || localStorage.getItem(identity) !== userId)
     throw new Error('帳號已切換，請重新開啟旅程。');
   const locations = new Map(places.map((p) => [p.id, p]));
+  // Select the fields needed for offline reading instead of storing whole API responses.
   const record = {
     owner: userId,
     savedAt: new Date().toISOString(),

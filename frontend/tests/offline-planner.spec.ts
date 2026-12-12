@@ -1,3 +1,5 @@
+// Check what survives offline, after a place is removed and when a different user signs in.
+
 import { expect, type BrowserContext } from '@playwright/test';
 import { test, type OfflineSite } from './offline-site';
 
@@ -60,6 +62,7 @@ async function fixture(context: BrowserContext, site: OfflineSite) {
   await context.routeWebSocket('**/ws/trips/**', (ws) =>
     ws.send(JSON.stringify({ type: 'presence', members: [traveler.id] })),
   );
+  // Simulate the API on the test server so the browser can still use its real service worker.
   site.handleApi(async (req, res) => {
     const path = new URL(req.url!, site.origin).pathname.slice('/api/v1'.length);
     if (path === '/auth/logout') account = null;
@@ -133,9 +136,11 @@ test('自行儲存之後，關閉原頁、開新頁可離線唯讀；登出清�
   await expect(reader.getByText(/01:30.*America\/New_York/)).toBeVisible();
   await expect(reader.getByText(/第五大道一號/).first()).toBeVisible();
   await expect(reader.getByRole('button')).toHaveCount(0);
+  // Inspect storage directly to catch private fields the reader never displays.
   const stored = await reader.evaluate(() => JSON.stringify(localStorage));
   for (const secret of ['私人訂位代碼', '秘密註記', '不儲存描述'])
     expect(stored).not.toContain(secret);
+  // Sign out in a second tab while the first tab still displays the offline copy.
   await offlineSite.reconnect();
   const online = await context.newPage();
   await online.goto(offlineSite.origin);

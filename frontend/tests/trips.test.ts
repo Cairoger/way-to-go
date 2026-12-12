@@ -1,3 +1,5 @@
+// Check date labels and filters for active, archived and deleted trips.
+
 import { describe, it, expect } from 'vitest';
 import { formatDates, matchingTrips } from '../lib/trips';
 import { samples } from '../lib/samples';

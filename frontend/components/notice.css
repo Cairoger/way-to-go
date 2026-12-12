@@ -1,3 +1,4 @@
+/* Keep the unread dot attached to the bell and mark unread messages with bold text. */
 .notice-bell {
   position: relative;
   flex-shrink: 0;
@@ -38,6 +39,7 @@
 .notice-list .read b {
   font-weight: normal;
 }
+/* Group notification settings separately from the list of messages. */
 .notice-prefs {
   border: 1px solid #cdd9ce;
   border-radius: 0.6rem;

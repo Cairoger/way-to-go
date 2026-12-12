@@ -1,3 +1,4 @@
+// Manage the daily itinerary, candidate places and map for one shared trip.
 'use client';
 
 import { AttachmentButton } from './Attachments';
@@ -85,6 +86,7 @@ const fieldNames: Record<string, string> = {
   notes: '備註',
 };
 
+// Show a place alongside its edit history so members can see who changed each field.
 function PlaceDetails({ place, currency }: { place: Place; currency: string }) {
   const [history, setHistory] = useState<Revision[] | null>(null);
   const [error, setError] = useState('');
@@ -169,6 +171,7 @@ function PlaceDetails({ place, currency }: { place: Place; currency: string }) {
   );
 }
 
+// Offer a day and position picker so members can move activities without dragging.
 function MoveForm({
   item,
   days,
@@ -225,6 +228,7 @@ function MoveForm({
   );
 }
 
+// Keep the selected day, open editor and temporary edit lock together in one workspace.
 function Workspace({ tripId, userId, section, refresh, onChange, currency, setError }: Props) {
   const [days, setDays] = useState<TripDay[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
@@ -242,11 +246,12 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
   const mounted = useRef(true);
   const activeDay = days.find((d) => d.id === dayId) || days[0];
   const candidates = places.filter((p) => p.candidate);
+  // Keep scheduled places on the map even after they leave the candidate list.
   const referenced = new Set(days.flatMap((d) => d.items.map((i) => i.place_id)));
   const editing =
     places.some((p) => p.editing_by) || days.some((d) => d.items.some((i) => i.editing_by));
   useEffect(() => {
-    // An abandoned tab sends no release event. Refresh visible locks until the lease expires.
+    // Check for expired locks in case a tab closed without releasing its lock.
     if (!editing) return;
     const timer = setInterval(() => setReload((n) => n + 1), 15000);
     return () => clearInterval(timer);
@@ -282,6 +287,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
     };
   }, [release]);
   const lease = dialog && 'lease' in dialog ? dialog.lease : undefined;
+  // Renew the temporary lock while the editor is open so other tabs know the item is in use.
   useEffect(() => {
     if (!lease) return;
     const timer = setInterval(() => {
@@ -303,6 +309,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       setDialog(null);
     }
   }
+  // Release the lock if the user left the planner or the record changed while waiting.
   async function acquire(target: Editable, type: 'item' | 'place') {
     const lock = await api<Lease>('/edit-leases', 'POST', {
       resource_type: type,
@@ -316,6 +323,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
     }
     return lock;
   }
+  // Get the lock before opening an edit, move or removal dialog.
   async function edit(target: Place | PlanItem, action: 'edit' | 'remove' | 'original' | 'move') {
     if (busy) return;
     setBusy(true);
@@ -332,6 +340,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       setBusy(false);
     }
   }
+  // Keep the draft open on failure and select a newly created day after a successful save.
   async function write(path: string, method: string, body: unknown) {
     if (busy) return;
     setBusy(true);
@@ -351,6 +360,8 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       setBusy(false);
     }
   }
+  // Mouse and touch moves use the same destination rules.
+  // Find the position after excluding the moving item so it cannot shift its own destination.
   async function drop(day: TripDay, before?: PlanItem, item = dragged) {
     setDragged(null);
     if (!item || item.id === before?.id || busy) return;
@@ -377,6 +388,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       setBusy(false);
     }
   }
+  // Start a new activity on the active day, using the selected place when available.
   function schedule(place?: Place) {
     if (!activeDay) {
       setError('請先在每日行程新增日期。');
@@ -916,6 +928,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
   );
 }
 
+// Reset the editor and release its lock when switching trips or planner sections.
 export default function Planner(props: Props) {
   return <Workspace key={`${props.tripId}-${props.section}`} {...props} />;
 }

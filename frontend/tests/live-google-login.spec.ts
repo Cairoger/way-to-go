@@ -1,3 +1,5 @@
+// Check that cancelling Google sign-in returns to the original page and allows a retry.
+
 import { expect, test } from '@playwright/test';
 
 test.skip(!process.env.E2E_ORIGIN, '需要指定已設定 Google 登入的測試站台');
@@ -15,6 +17,7 @@ for (const entry of ['建立旅程', '側欄']) {
     });
     const signIn = page.getByRole('dialog').getByRole('button', { name: '使用 Google 登入' });
     await expect(heading).toBeVisible();
+    // Simulate denial at the consent page and let the real server handle the callback.
     await page.route('https://accounts.google.com/o/oauth2/v2/auth?**', async (route) => {
       const params = new URL(route.request().url()).searchParams;
       const callback = new URL(params.get('redirect_uri')!);

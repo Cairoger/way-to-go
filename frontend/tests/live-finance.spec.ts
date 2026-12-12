@@ -1,3 +1,5 @@
+// Use two browser sessions to follow a shared expense from a budget warning to two repayments.
+
 import { expect, test } from '@playwright/test';
 
 test('兩位旅伴記錄外幣支出、收到超額提醒並分兩次結清', async ({
@@ -64,6 +66,7 @@ test('兩位旅伴記錄外幣支出、收到超額提醒並分兩次結清', as
     await expense.getByRole('button', { name: '儲存費用' }).click();
     await expect(expense).toHaveCount(0);
     await expect(guest.getByText('實際支出已超出預算')).toBeVisible();
+    // The guest paid TWD 80 toward a TWD 200 share, leaving TWD 120 to repay.
     await expect(guest.getByText('應付 TWD 120.00')).toBeVisible();
     await guest.getByText('搭乘機場巴士', { exact: true }).click();
     await expect(guest.getByText(/換算 TWD 400.00/)).toBeVisible();

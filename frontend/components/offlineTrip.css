@@ -1,3 +1,4 @@
+/* Group the saved trip status and offline actions in a panel that readers can expand. */
 .offline-trip {
   margin: 0.75rem 0;
   padding: 0.65rem 0.9rem;

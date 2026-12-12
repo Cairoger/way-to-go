@@ -1,3 +1,5 @@
+# Check file access and storage limits, including attachments on recurring tasks.
+
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
@@ -73,6 +75,7 @@ def test_batch_types_previews_and_all_or_nothing(owner, guest, trip):
         else:
             assert preview.headers["content-type"].startswith("text/plain")
             assert ("PDF" if mime == "application/pdf" else "Fixture text") in preview.text
+    # Pair a valid image with each bad file to catch partial uploads.
     for bad in [
         ("bad.jpg", png(), "image/jpeg"),
         ("bad.png", png(), "application/pdf"),
@@ -137,6 +140,7 @@ def test_file_quota_counts_recycle_and_rate_limit(owner, trip, monkeypatch):
     assert post_files(owner, url).status_code == 413
     assert owner.request("DELETE", "/api/v1/files/" + row["id"], json={"version": 1}).is_success
     assert post_files(owner, url).status_code == 413
+    # The four earlier upload attempts count toward the same 30-request limit.
     for _ in range(26):
         assert post_files(owner, url).status_code == 413
     assert post_files(owner, url).status_code == 429
@@ -183,6 +187,7 @@ def test_bound_targets_and_private_booking(owner, guest, trip):
             "stay": {"check_in": "2027-01-01", "check_out": "2027-01-02", "guests": []},
         },
     ).json()["id"]
+    # The linked record also controls access when someone uses a direct download URL.
     for kind, target, creator, viewer, visible in [
         ("item", item, guest, owner, True),
         ("expense", expense, owner, guest, True),
@@ -253,10 +258,12 @@ def test_repeat_two_periods_with_persistent_files(owner, guest, trip, recurrence
         "attachment_ids": [file["id"]],
     }
     assert owner.post(base + "/tasks", json=task).status_code == 422
+    # Starting on January 31 tests whether a monthly task returns to March 31 after February.
     result = owner.post(base + "/tasks", json=task | {"due_date": "2027-01-31"})
     assert result.status_code == 201, result.text
     row = result.json()
     progress = base + "/tasks/" + row["id"] + "/progress"
+    # Each period ends when both people finish, but the private file stays with its owner.
     for period, due in enumerate(dates, 1):
         first = owner.put(progress, json={"state": "done", "version": row["version"]}).json()
         assert first["period"] == period and first["state"] == "doing"

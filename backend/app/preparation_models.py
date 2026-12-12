@@ -1,3 +1,5 @@
+# These tables connect trip tasks, individual progress, and bookings to the itinerary.
+
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -42,6 +44,7 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# Each person assigned to a task can report progress independently.
 class TaskAssignee(Base):
     __tablename__ = "task_assignees"
     __table_args__ = (
@@ -54,6 +57,7 @@ class TaskAssignee(Base):
     state: Mapped[str] = mapped_column(String(8), default="todo")
 
 
+# Keep a completed period's due date and progress when a recurring task starts again.
 class TaskOccurrence(Base):
     __tablename__ = "task_occurrences"
     __table_args__ = (UniqueConstraint("task_id", "period"),)
@@ -65,6 +69,7 @@ class TaskOccurrence(Base):
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# Each booking holds flight segments or stay details and can link to one scheduled activity.
 class Booking(Base):
     __tablename__ = "bookings"
     __table_args__ = (
@@ -83,7 +88,8 @@ class Booking(Base):
     price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4))
     reference: Mapped[str] = mapped_column(String(100))
     website: Mapped[str] = mapped_column(Text)
-    # Each public leg records its own passengers and timestamps. Seat/baggage details are filtered at read time.
+    # Each segment stores full passenger details, including seats and baggage.
+    # The booking_json() helper filters those details when building the API response.
     segments: Mapped[list] = mapped_column(JSON)
     stay: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     item_id: Mapped[str | None] = mapped_column(

@@ -1,3 +1,5 @@
+# Trip members use these routes to vote on places or dates and discuss the plan.
+
 import logging
 from collections import Counter, defaultdict
 from datetime import date, datetime
@@ -64,6 +66,7 @@ class NewOption(Version, OptionInput):
     pass
 
 
+# Track the voter's ballot version separately from the poll version shared by everyone.
 class Vote(Version):
     ballot_version: int = Field(ge=0)
     option_ids: list[str] = Field(default_factory=list, max_length=60)
@@ -103,6 +106,7 @@ def check_version(current: int, expected: int):
         fail(409, "version_conflict", "資料已變更，請重新整理後再試一次。")
 
 
+# Check membership, editing rights when needed, and the poll version before changing a round.
 def poll_for_write(db: Session, poll_id: str, actor: User, body: Version, *, author=False):
     trip_id = db.scalar(select(Poll.trip_id).where(Poll.id == poll_id))
     if trip_id is None:
@@ -136,6 +140,7 @@ def get_options(db: Session, round_: PollRound):
     )
 
 
+# Check linked places against the trip and normalize date ranges before comparing options.
 def validate_option(db: Session, trip_id: str, kind: str, option: OptionInput):
     if option.place_id:
         from .planning_models import Place
@@ -157,6 +162,7 @@ def validate_option(db: Session, trip_id: str, kind: str, option: OptionInput):
     return option.text
 
 
+# Show only the viewer's ballot until voting closes, then reveal the ballots and totals.
 def round_view(db: Session, round_: PollRound, viewer: str):
     options = get_options(db, round_)
     closed = is_closed(round_)
@@ -183,6 +189,7 @@ def round_view(db: Session, round_: PollRound, viewer: str):
             if choice.value is not None:
                 ratings[choice.ballot_id][choice.option_id] = choice.value
             if closed:
+                # Count picks, sum ratings, or give one fewer point for each lower rank.
                 points = 1
                 if round_.mode == "rating":
                     points = choice.value
@@ -244,6 +251,7 @@ async def changed(db, poll, actor, action):
     await hub.publish(trip_id, {"type": action, "id": poll_id})
 
 
+# Return each poll with its newest round first and results tailored to this member.
 @router.get("/trips/{trip_id}/polls")
 def list_polls(trip_id: str, db: Db, actor: Actor):
     require_member(db, trip_id, actor.id)
@@ -278,6 +286,7 @@ def creation_id(db: Session, model, actor: User, trip_id: str, body: BaseModel, 
     return new_id, None
 
 
+# Start the first round with distinct option labels, ignoring differences in letter case.
 @router.post("/trips/{trip_id}/polls", status_code=201)
 async def create_poll(
     trip_id: str,
@@ -323,6 +332,7 @@ async def create_poll(
     return poll_view(db, poll, actor.id)
 
 
+# Once anyone votes, the editor must open a new round to change the rules.
 @router.patch("/polls/{poll_id}")
 async def edit_poll(poll_id: str, body: PollEdit, db: Db, actor: Actor):
     poll, round_ = poll_for_write(db, poll_id, actor, body, author=True)
@@ -339,6 +349,7 @@ async def edit_poll(poll_id: str, body: PollEdit, db: Db, actor: Actor):
     return poll_view(db, poll, actor.id)
 
 
+# Change the option version so earlier voters know to review their choices.
 @router.post("/polls/{poll_id}/options")
 async def add_option(poll_id: str, body: NewOption, db: Db, actor: Actor):
     poll, round_ = poll_for_write(db, poll_id, actor, body)
@@ -362,6 +373,7 @@ async def add_option(poll_id: str, body: NewOption, db: Db, actor: Actor):
     return poll_view(db, poll, actor.id)
 
 
+# Validate the voting rules before replacing this member's ballot for the round.
 @router.put("/polls/{poll_id}/ballot")
 def cast_vote(poll_id: str, body: Vote, db: Db, actor: Actor):
     poll, round_ = poll_for_write(db, poll_id, actor, body)
@@ -406,11 +418,12 @@ def cast_vote(poll_id: str, body: Vote, db: Db, actor: Actor):
     for choice in choices:
         choice.ballot_id = ballot.id
     db.add_all(choices)
-    # Publishing submissions or incrementing the shared version would leak participation.
+    # Keep votes private by skipping shared notifications and poll version changes.
     db.commit()
     return poll_view(db, poll, actor.id)
 
 
+# Let the poll editor end voting early and make the results visible to members.
 @router.post("/polls/{poll_id}/close")
 async def close_poll(poll_id: str, body: Version, db: Db, actor: Actor):
     poll, round_ = poll_for_write(db, poll_id, actor, body, author=True)
@@ -421,6 +434,7 @@ async def close_poll(poll_id: str, body: Version, db: Db, actor: Actor):
     return poll_view(db, poll, actor.id)
 
 
+# Start a new round with only the tied winners, or all options if there was no tie.
 @router.post("/polls/{poll_id}/reopen")
 async def reopen_poll(poll_id: str, body: Version, db: Db, actor: Actor):
     poll, previous = poll_for_write(db, poll_id, actor, body, author=True)
@@ -453,6 +467,7 @@ async def reopen_poll(poll_id: str, body: Version, db: Db, actor: Actor):
     return poll_view(db, poll, actor.id)
 
 
+# Add the sole winner of a closed round to the selected day at most once.
 @router.post("/polls/{poll_id}/adopt")
 async def adopt_poll(poll_id: str, body: Adopt, db: Db, actor: Actor):
     from .planning import append_item
@@ -471,6 +486,7 @@ async def adopt_poll(poll_id: str, body: Adopt, db: Db, actor: Actor):
         .where(PollAdoption.option_id == option.id, PollAdoption.day_id == body.day_id)
     ).one_or_none()
     if previous:
+        # Do not recreate a winning activity that someone moved or deleted.
         if previous.id is None or previous.deleted_at is not None:
             fail(409, "adopted_item_removed", "先前採用的活動已刪除，請查看每日行程的變更紀錄。")
         if previous.day_id != body.day_id:
@@ -491,6 +507,7 @@ async def adopt_poll(poll_id: str, body: Adopt, db: Db, actor: Actor):
     return {"item_id": item.id}
 
 
+# Record the removal before deleting the poll and notifying the trip.
 @router.delete("/polls/{poll_id}")
 async def delete_poll(poll_id: str, body: Version, db: Db, actor: Actor):
     poll, _ = poll_for_write(db, poll_id, actor, body, author=True)
@@ -502,6 +519,7 @@ async def delete_poll(poll_id: str, body: Version, db: Db, actor: Actor):
     return {"ok": True}
 
 
+# Give the owner control of polls managed by a departing member.
 def transfer_poll_edits(db: Session, trip_id: str, departed_id: str, owner_id: str):
     db.execute(
         update(Poll)
@@ -525,6 +543,7 @@ def serialize_comment(comment, nickname, images=()):
     }
 
 
+# Return the discussion in posting order with only attachments this member can read.
 @router.get("/trips/{trip_id}/comments")
 def list_comments(trip_id: str, db: Db, actor: Actor):
     require_member(db, trip_id, actor.id)
@@ -545,6 +564,7 @@ async def notify_comment(ids):
         logging.getLogger(__name__).warning("Mention delivery unavailable; inbox records retained")
 
 
+# Save the comment, linked files, and mentions together before sending notifications.
 def save_comment(db, comment, actor, action, background, previous_text="", attachment_ids=None):
     db.flush()
     trip_id, comment_id = comment.trip_id, comment.id
@@ -566,6 +586,7 @@ def save_comment(db, comment, actor, action, background, previous_text="", attac
     return result
 
 
+# Accept replies only to existing comments in this trip that have not been deleted.
 @router.post("/trips/{trip_id}/comments", status_code=201)
 def post_comment(
     trip_id: str,
@@ -600,6 +621,7 @@ def post_comment(
     )
 
 
+# Only authors may edit comments, but the trip owner can also remove them.
 def comment_for_write(db, comment_id, actor, body, *, removing=False):
     trip_id = db.scalar(select(Comment.trip_id).where(Comment.id == comment_id))
     if not trip_id:
@@ -614,6 +636,7 @@ def comment_for_write(db, comment_id, actor, body, *, removing=False):
     return comment
 
 
+# Compare the previous text with the edit so only new mentions trigger notifications.
 @router.patch("/comments/{comment_id}")
 def edit_comment(
     comment_id: str, body: CommentEdit, db: Db, actor: Actor, background: BackgroundTasks
@@ -627,6 +650,7 @@ def edit_comment(
     )
 
 
+# Clear the text and keep the comment ID so replies stay connected.
 @router.delete("/comments/{comment_id}")
 def delete_comment(
     comment_id: str, body: Version, db: Db, actor: Actor, background: BackgroundTasks

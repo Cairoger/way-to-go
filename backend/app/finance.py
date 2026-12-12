@@ -1,3 +1,5 @@
+# These routes track spending, compare costs with budgets, and record repayments between members.
+
 import json
 from collections import defaultdict
 from datetime import date, timedelta
@@ -79,6 +81,8 @@ class SettlementInput(Form):
     amount: Amount
 
 
+# The first successful ledger write, such as saving a budget, fixes the currency.
+# Until then, the overview and rate lookup use the trip's current currency.
 def get_ledger(db, trip, create=False):
     ledger = db.scalar(select(FinanceLedger).where(FinanceLedger.trip_id == trip.id))
     if not ledger and create:
@@ -88,6 +92,7 @@ def get_ledger(db, trip, create=False):
     return ledger
 
 
+# Keep past members in the accounts and link merged guests to their current identities.
 def people(db, trip_id):
     return {
         user.id: {
@@ -111,6 +116,8 @@ def item(db, model, trip_id, resource_id):
     return row
 
 
+# After a guest merges accounts, the linked account manages the guest's records.
+# The trip owner can take over only when the author's current account has left the trip.
 def history_manager(trip, author_id, members, actor):
     account = members[author_id]["canonical_id"]
     return account == actor or (actor == trip.owner_id and not members[account]["active"])
@@ -121,6 +128,7 @@ def require_allowed(allowed):
         fail(403, "FINANCE_PERMISSION", "你沒有這筆旅費紀錄的管理權限。")
 
 
+# Reuse a previous result only when the same request key describes the same trip and data.
 def replay(db, trip_id, user_id, operation, body, header):
     key = body.request_id or header
     if not key:
@@ -144,6 +152,7 @@ def replay(db, trip_id, user_id, operation, body, header):
     )
 
 
+# Save the updated ledger version and change history before notifying other members.
 async def finish(db, trip, actor, ledger, row, action, key=None):
     if key:
         key.resource_id = row.id
@@ -167,6 +176,8 @@ def rate_data(rate):
     }
 
 
+# Reuse a matching Frankfurter quote less than six hours old.
+# On a cache miss, use a rate of one for matching currencies and request a quote for other pairs.
 @router.post("/finance/rates")
 async def quote(trip_id: str, payload: RateRequest, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id)
@@ -186,7 +197,8 @@ async def quote(trip_id: str, payload: RateRequest, db: DB, user: Actor):
     )
     if cached:
         return rate_data(cached)
-    db.rollback()  # do not hold an open transaction while waiting for the external service
+    # Release the database transaction while waiting for the rate provider.
+    db.rollback()
     if payload.currency == base:
         value, day, provider = "1", utcnow().date(), "identity"
     else:
@@ -209,6 +221,8 @@ async def quote(trip_id: str, payload: RateRequest, db: DB, user: Actor):
     return rate_data(snapshot)
 
 
+# Match a saved rate to the currency pair or record a manual rate.
+# Amounts already in the ledger currency always use a rate of one.
 def select_rate(db, trip, base, payload):
     if payload.rate_id and payload.manual_rate is not None:
         fail(422, "AMBIGUOUS_RATE", "請選擇參考匯率或手動輸入其中一種。")
@@ -245,11 +259,13 @@ def expense_components(db, expense_id):
     )
 
 
+# Check who paid and who shares the cost, then save both sets of amounts in both currencies.
 def write_expense(db, trip, ledger, user, payload, row=None):
     participants = people(db, trip.id)
     previous = expense_components(db, row.id) if row else ([], [])
     if row:
         require_allowed(history_manager(trip, row.created_by, participants, user.id))
+    # Former members can stay on existing records, but only current members can be added.
     for submitted, records in zip((payload.payers, payload.splits), previous, strict=True):
         allowed = {who for who, member in participants.items() if member["active"]} | {
             r.user_id for r in records
@@ -289,6 +305,7 @@ def write_expense(db, trip, ledger, user, payload, row=None):
         setattr(row, field, getattr(payload, field))
     row.rate_id, row.amount_minor, row.base_minor = snapshot.id, source_total, base_total
     db.flush()
+    # Split the converted total so rounding cannot change what the group paid or owes.
     for model, values in ((ExpensePayer, payers), (ExpenseSplit, shares)):
         converted = allocate(base_total, values)
         for who, amount in values.items():
@@ -305,6 +322,7 @@ def write_expense(db, trip, ledger, user, payload, row=None):
     return row
 
 
+# Reuse the request key so retrying a save cannot create a duplicate expense.
 @router.post("/expenses", status_code=201)
 async def add_expense(
     trip_id: str, payload: ExpenseInput, db: DB, user: Actor, key: KeyHeader = None
@@ -318,6 +336,7 @@ async def add_expense(
     return await finish(db, trip, user, ledger, row, "create", receipt)
 
 
+# Recalculate payments and shares only if the editor has the current expense version.
 @router.patch("/expenses/{expense_id}")
 async def edit_expense(trip_id: str, expense_id: str, payload: ExpenseEdit, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id, lock=True)
@@ -328,6 +347,7 @@ async def edit_expense(trip_id: str, expense_id: str, payload: ExpenseEdit, db: 
     return await finish(db, trip, user, ledger, row, "update")
 
 
+# Check who manages this expense and its version before removing it from the ledger.
 @router.delete("/expenses/{expense_id}")
 async def delete_expense(trip_id: str, expense_id: str, version: int, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id, lock=True)
@@ -338,10 +358,12 @@ async def delete_expense(trip_id: str, expense_id: str, version: int, db: DB, us
     return await finish(db, trip, user, get_ledger(db, trip), row, "remove")
 
 
+# Each member manages their personal budget while the owner manages shared budgets.
 def budget_access(trip, scope, target, actor):
     return target == actor if scope == "personal" else trip.owner_id == actor
 
 
+# Allow one budget per trip, individual member, or spending category.
 @router.post("/budgets", status_code=201)
 async def add_budget(
     trip_id: str, payload: BudgetInput, db: DB, user: Actor, key: KeyHeader = None
@@ -372,6 +394,7 @@ async def add_budget(
     return await finish(db, trip, user, ledger, row, "create", receipt)
 
 
+# Change the limit in the ledger currency while preserving the budget's scope.
 @router.patch("/budgets/{budget_id}")
 async def edit_budget(trip_id: str, budget_id: str, payload: BudgetEdit, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id, lock=True)
@@ -384,6 +407,7 @@ async def edit_budget(trip_id: str, budget_id: str, payload: BudgetEdit, db: DB,
     return await finish(db, trip, user, ledger, row, "update")
 
 
+# Remove the budget limit without deleting the expenses it tracked.
 @router.delete("/budgets/{budget_id}")
 async def delete_budget(trip_id: str, budget_id: str, version: int, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id, lock=True)
@@ -401,6 +425,7 @@ def allocations(db, model, trip_id):
     return result
 
 
+# Calculate balances and compare spending with the budgets this member can see.
 def financial_state(db, trip, actor_id):
     ledger = get_ledger(db, trip)
     base = ledger.currency if ledger else trip.currency
@@ -415,6 +440,7 @@ def financial_state(db, trip, actor_id):
         .where(Expense.trip_id == trip.id)
         .order_by(Expense.incurred_on.desc(), Expense.created_at.desc())
     )
+    # Only actual expenses affect balances, while estimates help predict spending.
     for row, rate in rows:
         costs[row.kind, "trip", ""] += row.base_minor
         costs[row.kind, "category", row.category] += row.base_minor
@@ -479,6 +505,7 @@ def financial_state(db, trip, actor_id):
         .where(Settlement.trip_id == trip.id)
         .order_by(Settlement.created_at.desc())
     ):
+        # Repayment reduces both the sender's debt and the amount due to the recipient.
         balances[members[row.from_user_id]["canonical_id"]] += row.amount_minor
         balances[members[row.to_user_id]["canonical_id"]] -= row.amount_minor
         settlements.append(
@@ -527,6 +554,7 @@ def overview(trip_id: str, db: DB, user: Actor):
     return financial_state(db, require_member(db, trip_id, user.id, lock=True), user.id)
 
 
+# Record a repayment against the current ledger, capped by what both sides can settle.
 @router.post("/settlements", status_code=201)
 async def settle(
     trip_id: str, payload: SettlementInput, db: DB, user: Actor, key: KeyHeader = None
@@ -538,6 +566,7 @@ async def settle(
     ledger = get_ledger(db, trip, True)
     check_version(ledger, payload.version)
     state = financial_state(db, trip, user.id)
+    # Either participant can record payment, or the owner can do so if both have left.
     who, to = payload.from_user_id, payload.to_user_id
     if who == to or who not in state["balances"] or to not in state["balances"]:
         fail(422, "INVALID_SETTLEMENT", "請選擇兩位曾經加入此旅程的成員。")
@@ -564,6 +593,7 @@ async def settle(
     return await finish(db, trip, user, ledger, row, "record", receipt)
 
 
+# Remove the repayment so the next balance calculation includes the outstanding debt again.
 @router.delete("/settlements/{settlement_id}")
 async def undo_settlement(trip_id: str, settlement_id: str, version: int, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id, lock=True)

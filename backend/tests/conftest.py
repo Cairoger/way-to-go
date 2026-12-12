@@ -1,3 +1,5 @@
+# Give each API test an isolated database and separate browser sessions for each role.
+
 import os
 import secrets
 from datetime import timedelta
@@ -36,6 +38,7 @@ def database(tmp_path, monkeypatch):
         url = "sqlite:///" + (tmp_path / "waytogo.sqlite").as_posix()
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("PUBLIC_ORIGIN", "http://testserver")
+    # Discard cached settings so the app connects to this test's database.
     get_engine.cache_clear()
     public_origin.cache_clear()
     attempts.clear()
@@ -65,6 +68,7 @@ def client(database):
 
 @pytest.fixture
 def owner(database):
+    # Create a signed-in owner directly so trip tests can run without contacting Google.
     raw = secrets.token_urlsafe(32)
     with make_session() as db:
         account = User(account_type="google", nickname="旅程發起者")

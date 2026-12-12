@@ -1,9 +1,11 @@
+# Check the API, browser workflows and backup recovery in isolated test environments.
 name: WayToGo
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 
 jobs:
+  # Run the installed Safari browser on pull requests and manual runs.
   safari:
     if: github.event_name != 'push'
     runs-on: macos-15
@@ -22,6 +24,7 @@ jobs:
       - run: sudo safaridriver --enable
       - run: python backend/run_live_acceptance.py --production --browser safari
 
+  # Compare restored tables with their originals, then check access through the API.
   backend:
     runs-on: ubuntu-latest
     services:
@@ -98,11 +101,11 @@ jobs:
           expected = "36dd469d6f06cf5201a0b398ce1ab5886a213a9f8185e3b6dfe750a7ab5119fa"
           with TestClient(app, headers={"X-Requested-With": "WayToGo"}) as client:
               assert client.get(private + "/download").status_code == 401
-              signin(client, 1)  # Trip organizer without a grant.
+              signin(client, 1)  # The trip organizer has no permission to read this private file.
               assert client.get(private + "/download").status_code == 403
               assert client.get(private + "/preview").status_code == 403
               assert client.get(listing).json() == []
-              for identity in (3, 2):  # Authorized reader, then the attachment author.
+              for identity in (3, 2):  # Check the authorized reader first and the file owner last.
                   signin(client, identity)
                   response = client.get(private + "/download")
                   assert response.status_code == 200 and response.headers["content-type"] == "image/png"
@@ -124,6 +127,7 @@ jobs:
           print("Restored PNG bytes, SHA-256, two links, owner/reader/organizer ACL, and recycle recovery verified.")
           PY
 
+  # Use a fresh Compose site so the backup includes files uploaded through the browser.
   browser:
     runs-on: ubuntu-latest
     env:

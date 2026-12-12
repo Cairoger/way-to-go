@@ -1,3 +1,5 @@
+# Calculate in whole units such as cents so everyone's shares add up to the total.
+
 import os
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
@@ -6,7 +8,7 @@ import httpx
 
 from .core import fail
 
-# ISO 4217 minor units for currencies with nonstandard decimal precision.
+# ISO 4217 lists these currencies with zero, three, or four decimal places instead of two.
 ZERO = {
     "BIF",
     "CLP",
@@ -43,6 +45,7 @@ def format_money(minor: int, currency: str):
     return format(Decimal(minor).scaleb(-digits(currency)), f".{digits(currency)}f")
 
 
+# Reject fractions of the smallest currency unit unless the caller allows rounding.
 def to_minor(value: Decimal, currency: str, *, rounded=False):
     with localcontext() as ctx:
         ctx.prec = 64
@@ -57,6 +60,8 @@ def to_minor(value: Decimal, currency: str, *, rounded=False):
         return int(integer)
 
 
+# Give each member their whole units first and distribute leftovers by largest remainder.
+# Use the member ID to break ties consistently.
 def allocate(total: int, weights: dict[str, int]):
     denominator = sum(weights.values())
     shares, remainders = {}, []
@@ -68,6 +73,7 @@ def allocate(total: int, weights: dict[str, int]):
     return shares
 
 
+# Start with the largest debts and credits, clearing at least one balance per transfer.
 def suggested_transfers(balances):
     creditors = sorted([[-n, who] for who, n in balances.items() if n > 0])
     debtors = sorted([[n, who] for who, n in balances.items() if n < 0])
@@ -83,6 +89,7 @@ def suggested_transfers(balances):
     return transfers
 
 
+# Check that the provider returned a positive rate for the requested pair of currencies.
 async def reference_rate(source: str, target: str):
     endpoint = os.getenv("FRANKFURTER_URL", "https://api.frankfurter.dev/v2").rstrip("/")
     if not endpoint:

@@ -1,3 +1,5 @@
+# Check required API routes, database columns and links between tables.
+
 from sqlalchemy import inspect
 
 from app.core import get_engine
@@ -43,6 +45,7 @@ def test_v1_operations_are_available_to_clients(client):
         "/trips/{trip_id}/files": {"get", "post"},
         "/notifications": {"get"},
     }
+    # Allow new operations as long as every required method is still available.
     for path, methods in required.items():
         actual = paths.get("/api/v1" + path, {})
         assert methods <= actual.keys(), (path, methods - actual.keys())

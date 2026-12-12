@@ -1,3 +1,5 @@
+// Explore trips on desktop and mobile, then follow changes between two invited guests.
+
 import { test, expect } from '@playwright/test';
 test('在桌面探索旅程、篩選、切換清單與分日查看', async ({ page }) => {
   await page.goto('/');
@@ -26,6 +28,7 @@ test('手機選單、加入表單及登入入口', async ({ page }) => {
 test('兩個瀏覽器身分透過邀請加入並同步留言', async ({ browser, baseURL }) => {
   const invite = process.env.E2E_INVITE;
   test.skip(!invite, '請以 seed_demo.py 建立本次驗收專用的限時邀請。');
+  // Use separate browser sessions so the second guest cannot inherit the first guest's cookies.
   const first = await browser.newContext({ baseURL }),
     second = await browser.newContext({ baseURL });
   try {

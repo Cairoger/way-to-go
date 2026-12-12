@@ -23,6 +23,7 @@ def fk(name, target, cascade=False):
 
 
 def upgrade():
+    # Keep each file's bytes with its metadata so database backups include the contents.
     op.create_table(
         "files",
         ident(),
@@ -41,6 +42,7 @@ def upgrade():
         sa.CheckConstraint("size > 0 AND version >= 1"),
     )
     op.create_index("ix_files_trip_id", "files", ["trip_id"])
+    # Store who can read a private file separately from where the file appears.
     op.create_table(
         "file_permissions",
         ident(),
@@ -59,6 +61,7 @@ def upgrade():
     )
     for column in ("file_id", "target_id"):
         op.create_index("ix_file_links_" + column, "file_links", [column])
+    # Existing tasks start without a repeat schedule and each completed period gets its own row.
     op.add_column(
         "tasks", sa.Column("recurrence", sa.String(12), nullable=False, server_default="none")
     )
@@ -77,6 +80,7 @@ def upgrade():
 
 
 def downgrade():
+    # Drop the history and file links before removing the records they depend on.
     op.drop_table("task_occurrences")
     op.drop_column("tasks", "period")
     op.drop_column("tasks", "recurrence")

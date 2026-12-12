@@ -1,3 +1,5 @@
+# Trip members can shortlist places, schedule activities, and restore earlier plans here.
+
 from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -83,6 +85,7 @@ class PlaceInput(PlaceFields):
         return self
 
 
+# A change needs both the version the editor saw and the temporary lock held by that tab.
 class Mutation(Input):
     version: int = Field(gt=0)
     lease_id: str = Field(min_length=1, max_length=36)
@@ -107,6 +110,7 @@ class ItemFields(Input):
     notes: str = Field("", max_length=4000)
 
 
+# An activity can use an end time or a duration once it has a start time.
 class ItemInput(ItemFields):
     title: Name
 
@@ -133,6 +137,7 @@ class LeaseInput(Input):
     resource_id: str
 
 
+# Move a departing member's editing rights and release their temporary locks.
 def transfer_edits(db, trip_id, from_user_id, to_user_id):
     for model in (ItineraryItem, Place):
         db.execute(
@@ -145,6 +150,7 @@ def transfer_edits(db, trip_id, from_user_id, to_user_id):
     )
 
 
+# Check membership through the record's own trip before returning a fresh copy.
 def access(db, model, resource_id, user_id, lock=False):
     trip_id = db.scalar(select(model.trip_id).where(model.id == resource_id))
     if not trip_id:
@@ -161,6 +167,7 @@ def require_editor(row, user_id):
         fail(403, "not_editor", "只有目前的編輯權持有人可以修改這筆資料。")
 
 
+# Commit the change and its history before asking members to reload it.
 async def finish(db, trip_id, event, actor, kind, entity_id, changes=None):
     audit(db, trip_id, actor, kind, entity_id, event, changes)
     db.commit()
@@ -168,7 +175,7 @@ async def finish(db, trip_id, event, actor, kind, entity_id, changes=None):
 
 
 def creation_request(db, model, user_id, parent_id, key, payload):
-    """Call only after locking the parent trip. Persist the key with the created object."""
+    """Callers that may create a record must lock the trip before checking for a retry."""
     if not key:
         return None, None
     operation = model.__tablename__
@@ -187,6 +194,7 @@ def creation_request(db, model, user_id, parent_id, key, payload):
         if row is None or getattr(row, "deleted_at", None):
             fail(409, "resource_removed", "該請求建立的資料已被移除。")
         return row, None
+    # When creating a record, call record_creation() to save the key in the same transaction.
     return None, CreationKey(
         user_id=user_id, operation=operation, key=key, request_hash=fingerprint
     )
@@ -198,6 +206,7 @@ def record_creation(db, key, resource_id):
         db.add(key)
 
 
+# Validate the full record so an edit to one field cannot conflict with a saved value.
 def merge_patch(schema, original, patch):
     supplied = patch.model_dump(exclude_unset=True, exclude={"lease_id", "version"})
     try:
@@ -223,6 +232,7 @@ def active(lease):
     return lease is not None and as_utc(lease.expires_at) > utcnow()
 
 
+# Check the editor, version, and session lock before saving a copy of the previous version.
 def authorize_write(db, request, row, kind, user_id, mutation, *, restoring=False):
     require_editor(row, user_id)
     if row.version != mutation.version:
@@ -263,6 +273,7 @@ def authorize_write(db, request, row, kind, user_id, mutation, *, restoring=Fals
     )
 
 
+# Reserve one place or activity for this editing session for 90 seconds.
 @router.post("/edit-leases")
 async def acquire_lease(payload: LeaseInput, request: Request, db: DB, user: Actor):
     model = Place if payload.resource_type == "place" else ItineraryItem
@@ -289,6 +300,7 @@ async def acquire_lease(payload: LeaseInput, request: Request, db: DB, user: Act
     return {"id": lease.id, "expires_at": lease.expires_at, "version": resource.version}
 
 
+# Only the session that obtained the lock can renew or release it.
 def owned_lease(db, lease_id, request, user):
     lease = access(db, EditLease, lease_id, user.id, lock=True)
     if (lease.user_id, lease.session_id) != (user.id, request.state.session_id):
@@ -296,6 +308,7 @@ def owned_lease(db, lease_id, request, user):
     return lease
 
 
+# Extend an active lock without reviving an expired one.
 @router.post("/edit-leases/{lease_id}/renew")
 def renew_lease(lease_id: str, request: Request, db: DB, user: Actor):
     lease = owned_lease(db, lease_id, request, user)
@@ -306,6 +319,7 @@ def renew_lease(lease_id: str, request: Request, db: DB, user: Actor):
     return {"expires_at": lease.expires_at}
 
 
+# Tell other tabs when the editor gives up the lock.
 @router.delete("/edit-leases/{lease_id}")
 async def release_lease(lease_id: str, request: Request, db: DB, user: Actor):
     lease = owned_lease(db, lease_id, request, user)
@@ -352,6 +366,7 @@ def place_dict(place, candidate, editing_by=None):
     return data
 
 
+# Return all remaining places, including those taken off the shortlist.
 @router.get("/trips/{trip_id}/places")
 def list_places(trip_id: str, db: DB, user: Actor):
     require_member(db, trip_id, user.id)
@@ -365,6 +380,7 @@ def list_places(trip_id: str, db: DB, user: Actor):
     return [place_dict(place, candidate, editing.get(place.id)) for place, candidate in rows]
 
 
+# Check trip access before sending the search text to the place provider.
 @router.get("/trips/{trip_id}/place-search")
 async def search_places(
     trip_id: str, db: DB, user: Actor, q: Annotated[str, Query(min_length=1, max_length=120)]
@@ -373,6 +389,7 @@ async def search_places(
     return await search_public_places(q, user.id)
 
 
+# Show who changed this place and which fields changed, newest first.
 @router.get("/places/{place_id}/history")
 def place_history(place_id: str, db: DB, user: Actor):
     place = access(db, Place, place_id, user.id)
@@ -397,6 +414,7 @@ def place_history(place_id: str, db: DB, user: Actor):
     ]
 
 
+# Add the place and its shortlist entry together, with the creator as editor.
 @router.post("/trips/{trip_id}/places", status_code=201)
 async def create_place(trip_id: str, payload: PlaceInput, db: DB, user: Actor, key: Key = None):
     require_member(db, trip_id, user.id, lock=True)
@@ -420,6 +438,7 @@ async def create_place(trip_id: str, payload: PlaceInput, db: DB, user: Actor, k
     return place_dict(place, candidate)
 
 
+# Hide the place and remove it from the shortlist while preserving scheduled references.
 @router.delete("/places/{place_id}")
 async def delete_place(place_id: str, payload: Mutation, request: Request, db: DB, user: Actor):
     place = access(db, Place, place_id, user.id, lock=True)
@@ -432,6 +451,7 @@ async def delete_place(place_id: str, payload: Mutation, request: Request, db: D
     return {"deleted": True, "version": place.version}
 
 
+# Record the old and new values of each changed field for the place history.
 @router.patch("/places/{place_id}")
 async def edit_place(place_id: str, payload: PlaceEdit, request: Request, db: DB, user: Actor):
     place = access(db, Place, place_id, user.id, lock=True)
@@ -452,6 +472,7 @@ async def edit_place(place_id: str, payload: PlaceEdit, request: Request, db: DB
     return place_dict(place, candidate)
 
 
+# Remove or restore a shortlist entry without deleting the place or its scheduled visits.
 async def update_candidate(trip_id, place_id, payload, request, db, user, restore):
     require_member(db, trip_id, user.id, lock=True)
     place = db.get(Place, place_id)
@@ -508,6 +529,7 @@ def minutes(clock):
     return hour * 60 + minute
 
 
+# Flag activities with overlapping clock times when returning a previously created day.
 def mark_overlaps(items):
     intervals = []
     for item in items:
@@ -526,6 +548,7 @@ def day_dict(day, trip, items):
     return {**fields(day, ("id", "day_number", "title", "timezone")), "date": date, "items": items}
 
 
+# Group activities by day and add time suggestions and conflicts to the response.
 @router.get("/trips/{trip_id}/days")
 def list_days(trip_id: str, db: DB, user: Actor):
     trip = require_member(db, trip_id, user.id)
@@ -541,6 +564,7 @@ def list_days(trip_id: str, db: DB, user: Actor):
         .order_by(ItineraryItem.position, ItineraryItem.id)
     ):
         data = item_dict(item, editing.get(item.id))
+        # Keep the name and address available after the original place is removed.
         if place and place.deleted_at:
             data["archived_place"] = {"name": place.name, "address": place.address}
         grouped.setdefault(item.day_id, []).append(data)
@@ -552,6 +576,7 @@ def list_days(trip_id: str, db: DB, user: Actor):
     return result
 
 
+# Append the next numbered day or return the existing day on a retry.
 @router.post("/trips/{trip_id}/days", status_code=201)
 async def add_day(trip_id: str, payload: DayInput, db: DB, user: Actor, key: Key = None):
     trip = require_member(db, trip_id, user.id, lock=True)
@@ -577,7 +602,7 @@ def validate_place(db, trip_id, place_id, *, historical=False):
 
 
 def append_item(db, trip_id, user_id, day_id, title, item_type="custom", place_id=None):
-    """Append to a day within the caller's locked trip transaction."""
+    """Append an activity to the day's schedule while the caller holds the trip lock."""
     day = db.get(TripDay, day_id)
     if not day or day.trip_id != trip_id:
         fail(404, "not_found", "找不到旅程中的日期。")
@@ -602,6 +627,7 @@ def append_item(db, trip_id, user_id, day_id, title, item_type="custom", place_i
     return item
 
 
+# Check that the local times exist on this date before scheduling the activity.
 @router.post("/days/{day_id}/items", status_code=201)
 async def add_item(day_id: str, payload: ItemInput, db: DB, user: Actor, key: Key = None):
     day = access(db, TripDay, day_id, user.id, lock=True)
@@ -626,6 +652,7 @@ async def add_item(day_id: str, payload: ItemInput, db: DB, user: Actor, key: Ke
     return item_dict(item)
 
 
+# An activity can keep its existing link to a removed place but cannot switch to one.
 @router.patch("/itinerary-items/{item_id}")
 async def edit_item(item_id: str, payload: ItemEdit, request: Request, db: DB, user: Actor):
     item = access(db, ItineraryItem, item_id, user.id, lock=True)
@@ -668,6 +695,7 @@ def renumber(items):
         item.position = position
 
 
+# Check local times on the destination day and renumber the activities on each affected day.
 @router.post("/itinerary-items/{item_id}/move")
 async def move_item(item_id: str, payload: ItemMove, request: Request, db: DB, user: Actor):
     item = access(db, ItineraryItem, item_id, user.id, lock=True)
@@ -694,6 +722,7 @@ async def move_item(item_id: str, payload: ItemMove, request: Request, db: DB, u
     return item_dict(item)
 
 
+# Close the gap in the day's order and keep the removed record for recovery.
 @router.delete("/itinerary-items/{item_id}")
 async def delete_item(item_id: str, payload: Mutation, request: Request, db: DB, user: Actor):
     item = access(db, ItineraryItem, item_id, user.id, lock=True)
@@ -709,6 +738,7 @@ class RestoreVersion(Mutation):
     restore_version: int = Field(ge=1)
 
 
+# List earlier versions alongside the current version and the member's editing rights.
 @router.get("/trips/{trip_id}/planner-history")
 def planner_history(trip_id: str, db: DB, user: Actor):
     require_member(db, trip_id, user.id)
@@ -739,6 +769,7 @@ def planner_history(trip_id: str, db: DB, user: Actor):
     return history
 
 
+# Apply an earlier snapshot as a new version so the restore can also be undone.
 @router.post("/planner-history/{kind}/{resource_id}/restore")
 async def restore_version(
     kind: Literal["place", "item"],
@@ -770,6 +801,7 @@ async def restore_version(
         candidate.status = values.pop("status")
         row.updated_at = utcnow()
     else:
+        # If the original position no longer exists, put the activity last.
         previous_day = snapshot.pop("day_id")
         previous_position = snapshot.pop("position")
         removed = snapshot.pop("removed")
@@ -806,6 +838,9 @@ async def restore_version(
     return {"id": row.id, "version": row.version}
 
 
+# Use the day's first scheduled place with coordinates for the forecast.
+# A removed place can still supply coordinates if an activity refers to it.
+# Prefer the activity's time zone and fall back to the day's time zone.
 @router.get("/days/{day_id}/weather")
 async def day_weather(day_id: str, db: DB, user: Actor):
     day = access(db, TripDay, day_id, user.id)

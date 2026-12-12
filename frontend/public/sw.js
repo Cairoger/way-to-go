@@ -1,4 +1,4 @@
-// Private API responses and map tiles are deliberately excluded from the shell cache.
+// Cache only the offline viewer and public assets so private API responses stay out.
 const shell = 'waytogo-art-v2';
 const assets = [
   '/offline.html',
@@ -20,6 +20,7 @@ self.addEventListener('install', (e) =>
       .then(() => self.skipWaiting()),
   ),
 );
+// Remove older WayToGo caches while leaving other caches on this site alone.
 self.addEventListener('activate', (e) =>
   e.waitUntil(
     caches
@@ -34,6 +35,7 @@ self.addEventListener('activate', (e) =>
       .then(() => self.clients.claim()),
   ),
 );
+// Try the network first for home and trip pages and keep invitation links online only.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (
@@ -60,6 +62,7 @@ self.addEventListener('fetch', (e) => {
     );
   }
 });
+// Link to a specific mention only when the inbox has exactly one unread notification.
 async function showMention() {
   let noticeId;
   try {
@@ -86,6 +89,7 @@ async function showMention() {
 self.addEventListener('push', (event) => {
   event.waitUntil(showMention());
 });
+// Open the inbox and put the optional notice ID in the URL fragment.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const target = new URL('/?notifications=1', self.location.origin);

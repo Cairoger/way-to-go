@@ -1,3 +1,5 @@
+// Run a local proxy that tests can stop to cut off network access for both tabs and workers.
+
 import { test as base } from '@playwright/test';
 import { once } from 'node:events';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -11,8 +13,6 @@ type OfflineSite = {
   handleApi: (handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>) => void;
 };
 
-// Give each test a real origin that can disappear while the service worker remains installed.
-// Stopping this listener also disconnects requests made by a worker or a newly opened tab.
 export const test = base.extend<{ offlineSite: OfflineSite }>({
   offlineSite: async ({ baseURL }, runTest) => {
     const upstream = new URL(baseURL!);
@@ -24,6 +24,7 @@ export const test = base.extend<{ offlineSite: OfflineSite }>({
         void apiHandler(req, res).catch((error) => res.destroy(error));
         return;
       }
+      // Forward requests with the host and origin the application expects.
       const headers = { ...req.headers, host: upstream.host };
       if (headers.origin === 'http://127.0.0.1:' + port) headers.origin = upstream.origin;
       const forwarded = send(upstream, { method: req.method, path: req.url, headers }, (reply) => {
@@ -35,6 +36,7 @@ export const test = base.extend<{ offlineSite: OfflineSite }>({
       req.pipe(forwarded);
     });
     async function reconnect() {
+      // Reuse the first port on reconnect so the browser keeps the same storage and worker.
       server.listen(port, '127.0.0.1');
       await once(server, 'listening');
       port = (server.address() as AddressInfo).port;

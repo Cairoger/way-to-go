@@ -1,3 +1,4 @@
+# Allow sharp and esbuild to run their installation scripts.
 allowBuilds:
   sharp: true
   esbuild: true

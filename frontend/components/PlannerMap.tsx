@@ -1,3 +1,4 @@
+// Plot the trip’s places on a Leaflet map and keep navigation links available if tiles fail.
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ export default function PlannerMap({ places, days }: { places: Place[]; days: Tr
   const map = useRef<LeafletMap | null>(null);
   const [tileError, setTileError] = useState(false);
   const [routeDay, setRouteDay] = useState('');
+  // Connect stops with coordinates in itinerary order using straight lines between pins.
   const ordered =
     days
       .find((d) => d.id === routeDay)
@@ -31,7 +33,7 @@ export default function PlannerMap({ places, days }: { places: Place[]; days: Tr
       }) || [];
   const line = JSON.stringify(ordered);
   const points = places.filter((p) => p.latitude !== null && p.longitude !== null);
-  // Skip map recreation on unrelated collaboration events.
+  // Rebuild the map only when its markers or the selected day’s line change.
   const markers = JSON.stringify(
     points.map((p) => [p.id, p.name, p.category, p.latitude, p.longitude]),
   );
@@ -57,6 +59,7 @@ export default function PlannerMap({ places, days }: { places: Place[]; days: Tr
           JSON.parse(markers);
         for (const [, name, category, lat, lon] of entries) {
           coords.push([lat, lon]);
+          // Use plain text so the browser treats markup in a place name as part of the name.
           const label = document.createElement('span');
           label.textContent = `${categories[category]} · ${name}`;
           const icon = L.divIcon({
@@ -70,6 +73,7 @@ export default function PlannerMap({ places, days }: { places: Place[]; days: Tr
         const route: [number, number][] = JSON.parse(line);
         if (route.length > 1)
           L.polyline(route, { color: '#316b53', weight: 3, dashArray: '6 8' }).addTo(instance);
+        // Zoom to the selected day when possible and otherwise show all mapped places.
         if (route.length)
           instance.fitBounds(L.latLngBounds(route), { padding: [38, 38], maxZoom: 15 });
         else if (coords.length)

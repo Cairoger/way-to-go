@@ -1,3 +1,5 @@
+# Each row records one member's yes, maybe, or no answer for a range of trip dates.
+
 from datetime import date
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, String

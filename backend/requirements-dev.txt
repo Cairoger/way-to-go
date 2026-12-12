@@ -1,3 +1,4 @@
+# Install the API dependencies along with the test runner and code formatter.
 -r requirements.txt
 pytest==9.2.0
 ruff==0.17.5

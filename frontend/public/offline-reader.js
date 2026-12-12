@@ -1,13 +1,15 @@
-// Shared keys with frontend/lib/offlineTrips.ts. Use text nodes for all saved user data.
+// Read saved trips using the same storage keys as frontend/lib/offlineTrips.ts.
 const accountKey = 'waytogo.offline.account';
 const tripPrefix = 'waytogo.offline.trip.';
 const container = document.getElementById('trip');
+// Use plain text so a saved title or address cannot insert HTML into the page.
 function line(tag, value, parent = container) {
   const element = document.createElement(tag);
   element.textContent = value;
   parent.append(element);
   return element;
 }
+// Filter by the saved account before showing the trip list or looking up a trip from the URL.
 function showSaved() {
   container.replaceChildren();
   let records = [];
@@ -57,6 +59,7 @@ function showSaved() {
       line('p', [place.name, place.address].filter(Boolean).join(' · '));
   }
 }
+// Refresh when another tab changes the saved trips or the browser restores this page.
 window.addEventListener('storage', showSaved);
 window.addEventListener('pageshow', showSaved);
 showSaved();

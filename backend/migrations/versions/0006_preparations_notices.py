@@ -10,6 +10,7 @@ depends_on = None
 
 
 def upgrade():
+    # Save notification preferences per account and push subscriptions per login session.
     op.create_table(
         "notification_preferences",
         sa.Column("user_id", sa.String(length=36), nullable=False),
@@ -59,6 +60,8 @@ def upgrade():
     )
     op.create_index(op.f("ix_notifications_trip_id"), "notifications", ["trip_id"], unique=False)
     op.create_index(op.f("ix_notifications_user_id"), "notifications", ["user_id"], unique=False)
+    # Removing an activity from the itinerary keeps the booking linked to its row.
+    # Deleting that row from the database clears the link and keeps the booking.
     op.create_table(
         "bookings",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -116,6 +119,7 @@ def upgrade():
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_tasks_trip_id"), "tasks", ["trip_id"], unique=False)
+    # Give each person their own progress state on a shared task.
     op.create_table(
         "task_assignees",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -135,6 +139,7 @@ def upgrade():
 
 
 def downgrade():
+    # Remove the assignments before dropping the tasks they reference.
     op.drop_index(op.f("ix_task_assignees_task_id"), table_name="task_assignees")
     op.drop_table("task_assignees")
     op.drop_index(op.f("ix_tasks_trip_id"), table_name="tasks")

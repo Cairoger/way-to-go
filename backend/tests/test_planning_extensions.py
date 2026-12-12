@@ -1,3 +1,5 @@
+# Check how the planner handles local times, saved revisions and missing forecasts.
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -26,6 +28,7 @@ def test_dst_gap_fold_and_date_changes(owner, trip):
     path = "/api/v1/days/" + day["id"] + "/items"
     gap_path = "/api/v1/days/" + tomorrow["id"] + "/items"
     zone = "America/New_York"
+    # New York skips 02:30 when clocks move forward on March 14, 2027.
     body = {"title": "集合", "timezone": zone, "start_time": "02:30"}
     result = owner.post(gap_path, json=body)
     assert result.status_code == 422 and "02:30" in result.text and zone in result.text
@@ -50,6 +53,7 @@ def test_dst_gap_fold_and_date_changes(owner, trip):
     ok(owner.patch(mutation, json=lease | {"start_time": "01:30"}))
     ok(owner.patch(base, json={"start_date": "2027-11-07", "version": trip["version"]}))
     saved = ok(owner.get(base + "/days"))[0]["items"][0]
+    # On November 7, 2027, the planner uses the first of two occurrences of 01:30.
     instant = datetime.fromisoformat(saved["start_instant"])
     assert instant.isoformat() == "2027-11-07T05:30:00+00:00"
     assert instant.astimezone(ZoneInfo(zone)).strftime("%H:%M") == saved["start_time"]
@@ -72,6 +76,7 @@ def test_original_place_delete_is_versioned_and_preserves_reference(owner, guest
         guest.request("DELETE", path, json=lease | {"version": lease["version"] + 1}).status_code
         == 409
     )
+    # Removing a candidate keeps the place available until the place itself is deleted.
     candidate = base + "/candidates/" + place["candidate_id"]
     current = ok(guest.request("DELETE", candidate, json=lease))
     assert not current["candidate"] and ok(owner.get(base + "/places"))[0]["id"] == place["id"]
@@ -150,6 +155,7 @@ def test_time_suggestions_and_local_zones(owner, guest, trip):
     refreshed = ok(owner.get(base + "/days"))[0]["items"]
     assert refreshed[0]["start_time"] is None
     assert refreshed[1]["start_time"] == "12:00" and refreshed[1]["version"] == anchored["version"]
+    # A suggested start time must never become a saved time just because the item moved.
     with make_session() as db:
         assert db.get(ItineraryItem, floating["id"]).start_time is None
     assert owner.post(path, json={"title": "時區錯誤", "timezone": "Not/Real"}).status_code == 422
@@ -175,6 +181,7 @@ def test_restore_changed_place_and_deleted_item(owner, guest, trip):
     token = lock(guest, updated, "place")
     assert guest.post(path, json={**token, "version": 1, "restore_version": 1}).status_code == 409
     ok(guest.post(path, json={**token, "restore_version": 1}))
+    # Restoring version 1 creates version 3 so outdated drafts cannot overwrite it.
     restored = ok(owner.get(base + "/places"))[0]
     assert (restored["name"], float(restored["cost"]), restored["tags"], restored["version"]) == (
         "原名",

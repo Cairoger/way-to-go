@@ -1,3 +1,5 @@
+// Test trip creation after a lost response and flight edits after passengers leave.
+
 import { expect, type Page } from '@playwright/test';
 import { hasDisposableOwner, test } from './disposable-owner';
 
@@ -16,6 +18,7 @@ async function loseFirstCreateResponse(
     if (route.request().method() !== 'POST') return route.continue();
     keys.push(route.request().headers()['idempotency-key']);
     if (keys.length !== 1) return route.continue();
+    // Let the server save the trip before dropping or truncating the browser response.
     const committed = await route.fetch();
     expect(committed.status()).toBe(201);
     if (loss === 'disconnect') await route.abort('connectionfailed');
@@ -87,6 +90,7 @@ test('兩位既有旅客離團後，航班建立者仍可辨識並單獨編輯',
 
     await page.goto('/?trip=' + trip.id);
     await page.getByRole('button', { name: '討論', exact: true }).click();
+    // Save the labels while both passengers are still visible in the member list.
     const rosterLabels: string[] = [];
     for (const id of ids) {
       const entry = page.getByLabel('提及旅伴').locator('option[value="' + id + '"]');
@@ -147,6 +151,7 @@ test('兩位既有旅客離團後，航班建立者仍可辨識並單獨編輯',
         const response = await route.fetch();
         const bookings = await response.json();
         const old = bookings.find((booking: { title: string }) => booking.title === '去程');
+        // Simulate an older booking with no names and two IDs sharing the first eight digits.
         delete old.departed_passenger_names;
         old.segments[0].passengers = [
           { ...first, user_id: '1234abcd-0001-4000-8000-000000000000' },
@@ -169,6 +174,7 @@ test('兩位既有旅客離團後，航班建立者仍可辨識並單獨編輯',
         await expect(row(label).getByLabel('座位', { exact: true })).toHaveValue('');
         await expect(row(label).getByLabel('行李', { exact: true })).toHaveValue('15kg');
       }
+      // Change just one passenger and compare both saved records to catch a mistaken update.
       const target = row(labels[1]);
       await target.getByLabel('座位', { exact: true }).fill('21C');
       await target.getByLabel('行李', { exact: true }).fill('23kg');

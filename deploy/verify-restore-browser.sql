@@ -1,4 +1,5 @@
--- Assert the private image actually uploaded by frontend/tests/live-files.spec.ts survived.
+-- Check that the browser test's private image still has the same bytes and booking link.
+-- The restored file should have no extra readers.
 \set ON_ERROR_STOP on
 DO $$
 BEGIN

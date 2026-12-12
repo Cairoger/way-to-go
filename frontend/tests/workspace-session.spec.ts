@@ -1,3 +1,5 @@
+// Check that slow or failed requests leave the right account and trips on screen.
+
 import { expect, test, type Page } from '@playwright/test';
 import { samples } from '../lib/samples';
 import { hasDisposableOwner, test as ownerTest } from './disposable-owner';
@@ -10,6 +12,7 @@ for (const signedIn of [true, false]) {
   test(`首頁在確認身分後提供正確的建立與帳號入口（${signedIn ? '已登入' : '未登入'}）`, async ({
     page,
   }) => {
+    // Hold the account response until both actions that depend on it are disabled.
     let resumeSession!: () => void;
     const pending = new Promise<void>((resolve) => {
       resumeSession = resolve;
@@ -105,6 +108,7 @@ test('重新整理時換了帳號，清單失敗也不會顯示上一個帳號�
     account === owner ? r.fulfill({ json: [oldTrip] }) : r.fulfill({ status: 503, json: {} }),
   );
   await page.route('**/api/v1/invitations/accept', (r) => {
+    // Switch accounts before the page refreshes its list after accepting the invitation.
     account = newOwner;
     return r.fulfill({ json: { ...oldTrip, id: 'joined', joined_user_id: owner.id } });
   });
@@ -147,6 +151,7 @@ ownerTest.describe('真實旅程建立', () => {
       await form.getByRole('button', { name: '建立旅程', exact: true }).click();
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     } finally {
+      // Release the older list after saving to see whether it hides the new trip.
       const stale = page.waitForResponse(
         (response) => response.headers()['x-trip-snapshot'] === 'before-save',
       );
@@ -165,6 +170,7 @@ async function joinWhileListUnavailable(page: Page, newGuest: boolean) {
   });
   let submitting = false;
   await page.route('**/api/v1/trips', async (r) => {
+    // Delay the original list and fail the refresh so only the invitation supplies the new trip.
     const beforeJoin = !submitting;
     await pending;
     await r.fulfill(beforeJoin ? { json: [] } : { status: 503, json: {} });

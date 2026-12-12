@@ -1,3 +1,4 @@
+// Use a regular button by default so controls inside a form do not submit it by accident.
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { clsx } from 'clsx';

@@ -1,3 +1,5 @@
+# These tables store trip days, places, scheduled activities, and their edit history.
+
 from datetime import datetime
 from decimal import Decimal
 
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models import Base, uid, utcnow
 
 
+# A day number keeps the itinerary in order even before the trip has a start date.
 class TripDay(Base):
     __tablename__ = "trip_days"
     __table_args__ = (UniqueConstraint("trip_id", "day_number"), CheckConstraint("day_number >= 1"))
@@ -56,6 +59,7 @@ class Place(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# Track the shortlist separately so removing a candidate keeps its scheduled visits intact.
 class Candidate(Base):
     __tablename__ = "trip_candidates"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -65,6 +69,7 @@ class Candidate(Base):
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# Each activity has a position within a day and can optionally point to a saved place.
 class ItineraryItem(Base):
     __tablename__ = "itinerary_items"
     __table_args__ = (CheckConstraint("version > 0"), CheckConstraint("position >= 0"))
@@ -86,6 +91,8 @@ class ItineraryItem(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# Save the previous content of a place or activity so members can undo an edit.
+# Transferring editing rights increases the version without creating a snapshot.
 class EntityRevision(Base):
     __tablename__ = "entity_revisions"
     __table_args__ = (UniqueConstraint("kind", "resource_id", "version"),)
@@ -99,6 +106,7 @@ class EntityRevision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# Only one session at a time can hold a temporary editing lock on a place or activity.
 class EditLease(Base):
     __tablename__ = "edit_leases"
     __table_args__ = (UniqueConstraint("resource_type", "resource_id"),)

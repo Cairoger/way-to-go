@@ -1,3 +1,5 @@
+# These routes handle trip uploads, sharing, downloads, previews, and file recovery.
+
 import os
 from typing import Literal
 from urllib.parse import quote
@@ -46,6 +48,7 @@ def quotas():
     )
 
 
+# Allow only current trip members on a private file's reader list.
 def readers(db, trip_id, ids):
     if ids:
         known = set(
@@ -62,6 +65,7 @@ def readers(db, trip_id, ids):
     return set(ids)
 
 
+# Require membership and file access for every request, plus ownership for changes.
 def member_file(db, file_id, user_id, *, write=False, removed=False):
     trip_id = db.scalar(select(TripFile.trip_id).where(TripFile.id == file_id))
     if not trip_id:
@@ -75,6 +79,7 @@ def member_file(db, file_id, user_id, *, write=False, removed=False):
     return row
 
 
+# Filter by linked record when requested and show only the owner's files in the recycle bin.
 @router.get("/trips/{trip_id}/files")
 def list_files(
     trip_id: str,
@@ -104,6 +109,7 @@ def list_files(
     return result
 
 
+# Report the size limit per file, the total trip quota and the file count limit per batch.
 @router.get("/trips/{trip_id}/files/limits")
 def file_limits(trip_id: str, db: DB, user: Actor):
     require_member(db, trip_id, user.id)
@@ -111,6 +117,7 @@ def file_limits(trip_id: str, db: DB, user: Actor):
     return {"file_max_bytes": per_file, "trip_max_bytes": total, "batch_max": 10}
 
 
+# Limit the incoming request as it arrives and validate each file before saving the batch.
 async def parse_upload(request, limit):
     max_request = 10 * limit + 128 * 1024
     received = 0
@@ -153,6 +160,7 @@ async def parse_upload(request, limit):
         )
 
 
+# Check access again after reading the upload because the session or membership can change.
 @router.post(
     "/trips/{trip_id}/files",
     status_code=201,
@@ -186,12 +194,13 @@ async def upload(trip_id: str, request: Request, db: DB, user: Actor):
     db.rollback()
     per_file, total = quotas()
     batch, category, private, ids, kind, target = await parse_upload(request, per_file)
-    # SQLite has no row-level FOR UPDATE. Reserve the writer before measuring the quota.
+    # Reserve the SQLite write lock so concurrent uploads cannot spend the same space twice.
     begin_sqlite_write(db)
     actor = current_user(request, db)
     require_member(db, trip_id, actor.id, lock=True)
     check_target(db, trip_id, kind, target or trip_id, actor.id, writing=True)
     ids = readers(db, trip_id, ids) if private else set()
+    # Recycled files still take up space and count toward the trip limit.
     used = db.scalar(
         select(func.coalesce(func.sum(TripFile.size), 0)).where(TripFile.trip_id == trip_id)
     )
@@ -225,6 +234,7 @@ async def upload(trip_id: str, request: Request, db: DB, user: Actor):
     return result
 
 
+# Return the original bytes as a download with the filename encoded for the browser.
 @router.get("/files/{file_id}/download")
 def download(file_id: str, db: DB, user: Actor):
     row = member_file(db, file_id, user.id)
@@ -238,6 +248,7 @@ def download(file_id: str, db: DB, user: Actor):
     )
 
 
+# Serve images directly and show only extracted text for documents.
 @router.get("/files/{file_id}/preview")
 def preview(file_id: str, db: DB, user: Actor):
     row = member_file(db, file_id, user.id)
@@ -257,6 +268,7 @@ async def finish(db, row, user_id, event):
     return result
 
 
+# Replace the reader list while keeping images already posted in comments shared.
 @router.patch("/files/{file_id}")
 async def edit_file(file_id: str, body: FileEdit, db: DB, user: Actor):
     row = member_file(db, file_id, user.id, write=True)
@@ -270,6 +282,7 @@ async def edit_file(file_id: str, body: FileEdit, db: DB, user: Actor):
     return await finish(db, row, user.id, "file.updated")
 
 
+# Move the file to the recycle bin and keep its contents and links for recovery.
 @router.delete("/files/{file_id}")
 async def remove_file(file_id: str, body: Version, db: DB, user: Actor):
     row = member_file(db, file_id, user.id, write=True)
@@ -278,6 +291,7 @@ async def remove_file(file_id: str, body: Version, db: DB, user: Actor):
     return await finish(db, row, user.id, "file.recycled")
 
 
+# Return a recycled file to the list with its existing access rules.
 @router.post("/files/{file_id}/restore")
 async def restore_file(file_id: str, body: Version, db: DB, user: Actor):
     row = member_file(db, file_id, user.id, write=True, removed=True)
