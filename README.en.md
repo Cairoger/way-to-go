@@ -205,9 +205,9 @@ pnpm dev
 Open `http://localhost:3000` in your browser. The frontend forwards API and WebSocket requests to port 8000. Pass any sign-in settings to the backend process as well.
 
 - In `backend` with the virtual environment active, run `python -m pytest -q`, `alembic check`, and `ruff check .`. In `frontend`, run `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test`, and `pnpm build`.
-- Run browser tests against a separate test site. The [acceptance guide (in Chinese)](docs/reviews/review-fixes.md) covers sign-in and two-person collaboration tests.
+- To test sign-in and collaboration on an isolated site, follow the [browser testing guide (in Chinese)](docs/README.md#瀏覽器驗收).
 - On the Docker site, open the [API reference](http://localhost:3000/docs) or the [health check](http://localhost:3000/health). If you changed the port, append `/docs` or `/health` to the address you use. A healthy site returns `{"status":"ok"}`.
 
 </details>
 
-[Documentation and acceptance records (in Chinese)](docs/README.md) · [Product requirements (in Chinese)](docs/spec.md) · [Data model (in Chinese)](docs/data-model.md)
+[Documentation (in Chinese)](docs/README.md) · [Product requirements (in Chinese)](docs/spec.md) · [Data model (in Chinese)](docs/data_model.md)

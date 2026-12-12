@@ -1,3 +1,0 @@
-57 files already formatted
-
-exit=0

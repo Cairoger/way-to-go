@@ -1,4 +1,0 @@
- Network backupqa16ca24215d0f_default  Removing
- Network backupqa16ca24215d0f_default  Removed
-
-exit=0

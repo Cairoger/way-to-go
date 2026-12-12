@@ -205,9 +205,9 @@ pnpm dev
 瀏覽器開啟 `http://localhost:3000`。前端將 API 和 WebSocket 轉送到 8000 埠，登入設定也須傳給後端程序。
 
 - 後端檢查可在已啟用虛擬環境的 `backend` 執行 `python -m pytest -q`、`alembic check`、`ruff check .`。前端可在 `frontend` 執行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。
-- 瀏覽器測試請使用獨立測試站。如何重跑實際登入、雙人協作等情境，見 [驗收與重跑指引](docs/reviews/review-fixes.md)。
+- 在獨立測試站驗證登入與多人協作，請參考[瀏覽器驗收指引](docs/README.md#瀏覽器驗收)。
 - Docker 站台可用瀏覽器查看 [API 文件](http://localhost:3000/docs) 和 [健康檢查](http://localhost:3000/health)。若改過連接埠，請在上次使用的網址後加上 `/docs` 或 `/health`。正常時健康檢查會顯示 `{"status":"ok"}`。
 
 </details>
 
-[文件索引與驗收紀錄](docs/README.md) · [需求規格](docs/spec.md) · [資料模型](docs/data-model.md)
+[文件索引](docs/README.md) · [需求規格](docs/spec.md) · [資料模型](docs/data_model.md)

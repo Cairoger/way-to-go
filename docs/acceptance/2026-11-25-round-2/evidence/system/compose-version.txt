@@ -1,3 +1,0 @@
-Docker Compose version v2.39.4
-
-exit=0
