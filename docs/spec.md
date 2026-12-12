@@ -498,85 +498,21 @@ MVP 使用單一 API 執行實例，避免額外引入 Redis、Message Broker、
 
 # 7. 資料模型（Data Model）
 
-下表沿用 v1.0 需求名稱。八項核定的儲存差異見 [v1.1 資料模型對照](data_model.md)，其餘欄位及功能需求沿用 v1.0。
-
-所有主要資料表使用 UUID 作為主鍵。時間戳記統一以 UTC 儲存，旅遊當地時間使用 IANA Time Zone 解讀及呈現。
+八項核定的儲存差異見 [v1.1 資料模型對照](data_model.md)。主要資料表使用 UUID 主鍵。時間戳記統一以 UTC 儲存，旅遊當地時間使用 IANA Time Zone 解讀及呈現。
 
 ## 7.1 核心資料表
 
-| Entity | 核心欄位 |
-|---|---|
-| users | id、account_type、nickname、email |
-| auth_identities | user_id、provider、provider_subject |
-| sessions | user_id、token_hash、expires_at、revoked_at |
-| trips | id、owner_id、title、start_date、end_date、currency、status |
-| trip_members | trip_id、user_id、role、joined_at、left_at |
-| invitations | trip_id、token_hash、expires_at、revoked_at |
-| trip_days | trip_id、day_number、title、timezone |
-| places | trip_id、created_by、editable_by、name、address、coordinates |
-| trip_candidates | trip_id、place_id、status、removed_at |
-| itinerary_items | day_id、place_id、item_type、created_by、editable_by、position、version |
-| edit_leases | resource_id、user_id、expires_at |
-| polls | trip_id、created_by、type、status、deadline |
-| poll_rounds | poll_id、round_number、status |
-| poll_options | poll_id、option_text、created_by |
-| ballots | poll_round_id、user_id、submitted_at |
-| ballot_choices | ballot_id、option_id、value、rank |
-| comments | trip_id、author_id、parent_id、content |
-| audit_logs | trip_id、actor_id、entity_type、entity_id、action、changes |
+[資料庫契約測試](../backend/tests/test_contracts.py)列出必要欄位及關聯。[行程測試](../backend/tests/test_planning.py)驗證移除候選時，已排定的行程仍保有原景點。
 
 ## 7.2 第二及第三階段資料表
 
-| Entity | 用途 |
-|---|---|
-| availability_entries | 日期可用性 |
-| task_lists、tasks、task_assignees | 共用及個人任務 |
-| budgets、expenses、expense_payers、expense_splits | 預算及費用分攤 |
-| settlements | 結算與還款紀錄 |
-| exchange_rate_snapshots | 匯率與換算依據 |
-| flights、flight_passengers | 航班及乘客 |
-| accommodations、accommodation_guests | 住宿及入住成員 |
-| files、file_permissions、file_links | 檔案儲存及存取 |
-| notifications、notification_preferences | 通知紀錄與偏好 |
-| push_subscriptions | 瀏覽器推播訂閱 |
-| entity_revisions | 單筆資料版本與復原 |
-
-核心資料關聯：
-
-- `users` 與 `trips` 經由 `trip_members` 形成多對多關係。
-- 每個 `trip` 具有多個 `trip_days`、`places` 與 `polls`。
-- 每個 `trip_day` 具有多個 `itinerary_items`。
-- `itinerary_items` 可引用 `places`，但刪除候選清單關聯不得連鎖刪除該引用。
-- 一個 `poll` 可有多個 `poll_rounds`。
-- 一個 `poll_round` 可有多個 `ballots`。
-
-正式建立 Migration 時需設定 Foreign Key、Unique Constraint、Check Constraint 及必要索引。
+擴充模組沿用同一份欄位契約。[CI](../.github/workflows/ci.yml) 以 Alembic 核對 migration 與 ORM 模型。新增 migration 時，依資料完整性和查詢需求選擇限制條件與索引。
 
 ---
 
 # 8. API 規格（API Contract）
 
-使用 REST API，路徑版本為 `/api/v1`。
-
-| 模組 | 主要 Endpoint |
-|---|---|
-| Auth | `POST /auth/google`、`POST /auth/guest`、`GET /auth/me`、`POST /auth/logout` |
-| Trips | `GET /trips`、`POST /trips`、`GET /trips/{id}`、`PATCH /trips/{id}` |
-| Trip lifecycle | `DELETE /trips/{id}`、`POST /trips/{id}/restore`、`POST /trips/{id}/archive` |
-| Invitations | `POST /trips/{id}/invitations`、`POST /invitations/accept` |
-| Members | `GET /trips/{id}/members`、`DELETE /trips/{id}/members/{memberId}` |
-| Trip days | `GET /trips/{id}/days`、`POST /trips/{id}/days` |
-| Places | `GET /trips/{id}/places`、`POST /trips/{id}/places` |
-| Candidates | `POST /trips/{id}/candidates`、`DELETE /trips/{id}/candidates/{id}` |
-| Itinerary | `POST /days/{id}/items`、`PATCH /itinerary-items/{id}`、`POST /itinerary-items/{id}/move` |
-| Edit leases | `POST /edit-leases`、`POST /edit-leases/{id}/renew`、`DELETE /edit-leases/{id}` |
-| Polls | `POST /trips/{id}/polls`、`GET /trips/{id}/polls` |
-| Ballots | `PUT /polls/{id}/ballot`、`POST /polls/{id}/close` |
-| Poll rounds | `POST /polls/{id}/reopen`、`POST /polls/{id}/adopt` |
-| Comments | `GET /trips/{id}/comments`、`POST /trips/{id}/comments` |
-| Real-time | `WS /ws/trips/{id}` |
-
-後續模組依相同規則擴充 `/tasks`、`/expenses`、`/settlements`、`/bookings`、`/files` 及 `/notifications`。
+[FastAPI](../backend/app/main.py) 在 `/openapi.json` 提供 REST 規格。[相容性測試](../backend/tests/test_contracts.py)驗證既有 v1 方法及路徑。[即時協作測試](../backend/tests/test_core.py)驗證 WebSocket 連線與撤權。
 
 共同 API 規範：
 
