@@ -9,7 +9,7 @@ $element = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $root = $element::RootElement
-$title = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, 'WayToGo 旅伴手札')
+$title = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, 'WayToGo')
 $deadline = [DateTime]::UtcNow.AddSeconds(5)
 while ([DateTime]::UtcNow -lt $deadline) {
     foreach ($hostProcess in @(Get-Process -Name ShellExperienceHost,ShellHost -ErrorAction SilentlyContinue)) {

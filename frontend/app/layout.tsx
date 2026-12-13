@@ -2,7 +2,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 export const metadata: Metadata = {
-  title: 'WayToGo 旅伴手札',
+  title: 'WayToGo',
   description: '和旅伴一起整理景點、協調投票，安排每一天的旅程。',
   manifest: '/manifest.webmanifest',
   icons: { icon: '/compass.svg', apple: '/icon-192.png' },

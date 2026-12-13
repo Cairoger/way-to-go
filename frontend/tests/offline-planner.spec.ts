@@ -131,6 +131,7 @@ test('自行儲存之後，關閉原頁、開新頁可離線唯讀；登出清�
   const reader = await context.newPage();
   await reader.goto(url);
   await expect(reader.getByText('離線唯讀')).toBeVisible();
+  await expect(reader.locator('header')).toHaveText(/^\s*WayToGo\s*離線唯讀\s*$/);
   await expect(reader.getByRole('heading', { name: '紐約散步' })).toBeVisible();
   await expect(reader.getByText('清晨參觀')).toBeVisible();
   await expect(reader.getByText(/01:30.*America\/New_York/)).toBeVisible();

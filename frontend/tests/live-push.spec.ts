@@ -179,7 +179,7 @@ test('模擬瀏覽器收到推播後以授權通知定位留言', async ({ brows
       });
     await expect
       .poll(notification)
-      .toEqual({ title: 'WayToGo 旅伴手札', body: '旅伴在討論中提及了你。', id: notice.id });
+      .toEqual({ title: 'WayToGo', body: '旅伴在討論中提及了你。', id: notice.id });
     // Playwright cannot click the system notification directly.
     // Simulate the click in the worker and record the URL it tries to open.
     const destination = await guest.serviceWorkers()[0].evaluate(async () => {

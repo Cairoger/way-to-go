@@ -37,7 +37,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="WayToGo 旅程協作 API", version="1.0", lifespan=lifespan)
+app = FastAPI(title="WayToGo API", version="1.0", lifespan=lifespan)
 for module in (
     auth,
     trips,

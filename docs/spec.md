@@ -1,4 +1,4 @@
-# 多人旅遊規劃系統
+# WayToGo
 ## Product Requirements Document（PRD）& Software Requirements Specification（SRS）
 
 **文件版本：** 1.0  

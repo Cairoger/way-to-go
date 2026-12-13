@@ -1,6 +1,23 @@
 // Explore trips on desktop and mobile, then follow changes between two invited guests.
 
 import { test, expect } from '@playwright/test';
+
+test('首頁、使用說明與安裝名稱一致使用 WayToGo', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle('WayToGo');
+  await expect(page.getByRole('button', { name: 'WayToGo', exact: true })).toBeVisible();
+  await expect(page.getByRole('contentinfo').getByText('WayToGo', { exact: true })).toBeVisible();
+
+  const manifest = await page
+    .locator('link[rel="manifest"]')
+    .evaluate((link: HTMLLinkElement) => link.href);
+  const response = await page.request.get(manifest);
+  expect(await response.json()).toMatchObject({ name: 'WayToGo', short_name: 'WayToGo' });
+
+  await page.getByRole('button', { name: '使用說明' }).click();
+  await expect(page.getByRole('dialog', { name: 'WayToGo 使用說明', exact: true })).toBeVisible();
+});
+
 test('在桌面探索旅程、篩選、切換清單與分日查看', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '旅程總覽', exact: true })).toBeVisible();

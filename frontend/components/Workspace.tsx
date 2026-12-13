@@ -382,12 +382,12 @@ export default function Workspace() {
     <>
       <button className="brand" onClick={home}>
         <img src="/compass.svg" width="42" height="42" alt="" />
-        <span>
-          <strong>
-            WayToGo<span className="brand-dot">.</span>
-          </strong>
-          <small>旅伴手札</small>
-        </span>
+        <strong>
+          WayToGo
+          <span className="brand-dot" aria-hidden="true">
+            .
+          </span>
+        </strong>
       </button>
       <nav aria-label="工作空間" className="side-nav">
         <div className="nav-heading">工作空間</div>
@@ -734,7 +734,7 @@ export default function Workspace() {
         <footer className="main-footer">
           <span>
             <Compass size={14} />
-            WayToGo 旅伴手札
+            WayToGo
           </span>
           <span>
             <Globe2 size={13} />
@@ -784,7 +784,7 @@ export default function Workspace() {
         />
       )}
       {dialog === 'help' && (
-        <Modal title="旅伴手札使用說明" onClose={closeDialog}>
+        <Modal title="WayToGo 使用說明" onClose={closeDialog}>
           <div className="help-list">
             <p>
               <b>建立旅程</b>登入帳號後，輸入旅程名稱就能開始。日期可以稍後決定。

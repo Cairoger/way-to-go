@@ -1,4 +1,4 @@
-# WayToGo 旅伴手札
+# WayToGo
 
 [English](README.en.md)
 

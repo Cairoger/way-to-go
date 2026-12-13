@@ -1,5 +1,5 @@
 // Cache only the offline viewer and public assets so private API responses stay out.
-const shell = 'waytogo-art-v2';
+const shell = 'waytogo-art-v3';
 const assets = [
   '/offline.html',
   '/offline-reader.js',
@@ -79,7 +79,7 @@ async function showMention() {
   } catch {
     // Offline recipients can still open the inbox once they reconnect.
   }
-  await self.registration.showNotification('WayToGo 旅伴手札', {
+  await self.registration.showNotification('WayToGo', {
     body: '旅伴在討論中提及了你。',
     icon: '/icon-192.png',
     tag: 'waytogo-mention',
