@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query, Request
+from fastapi.encoders import jsonable_encoder
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -296,7 +297,7 @@ async def acquire_lease(payload: LeaseInput, request: Request, db: DB, user: Act
     )
     db.add(lease)
     db.commit()
-    await hub.publish(resource.trip_id, {"type": "locks"})
+    await hub.publish(resource.trip_id, {"type": "locks", "resource_type": lease.resource_type})
     return {"id": lease.id, "expires_at": lease.expires_at, "version": resource.version}
 
 
@@ -326,7 +327,7 @@ async def release_lease(lease_id: str, request: Request, db: DB, user: Actor):
     trip_id = lease.trip_id
     db.delete(lease)
     db.commit()
-    await hub.publish(trip_id, {"type": "locks"})
+    await hub.publish(trip_id, {"type": "locks", "resource_type": lease.resource_type})
     return {"released": True}
 
 
@@ -344,40 +345,63 @@ def fields(row, names):
     return {name: getattr(row, name) for name in names}
 
 
-def place_dict(place, candidate, editing_by=None):
-    data = fields(
-        place,
-        (set(PlaceInput.model_fields) - {"status"})
-        | {
-            "id",
-            "created_by",
-            "editable_by",
-            "version",
-            "created_at",
-            "updated_at",
-        },
-    )
-    data.update(
-        candidate=not candidate.removed_at,
-        status=candidate.status,
-        candidate_id=candidate.id,
-        editing_by=editing_by,
-    )
-    return data
+# Use the same allowlists for list queries and individual write responses.
+PLACE_FIELDS = tuple(name for name in PlaceInput.model_fields if name != "status") + (
+    "id",
+    "created_by",
+    "editable_by",
+    "version",
+    "created_at",
+    "updated_at",
+)
+ITEM_FIELDS = (
+    *ItemInput.model_fields,
+    "id",
+    "day_id",
+    "created_by",
+    "editable_by",
+    "position",
+    "version",
+)
+
+
+def place_dict(place, candidate):
+    return {
+        **fields(place, PLACE_FIELDS),
+        "candidate": not candidate.removed_at,
+        "status": candidate.status,
+        "candidate_id": candidate.id,
+        "editing_by": None,
+    }
 
 
 # Return all remaining places, including those taken off the shortlist.
 @router.get("/trips/{trip_id}/places")
-def list_places(trip_id: str, db: DB, user: Actor):
+def list_places(trip_id: str, db: DB, user: Actor) -> list[dict]:
     require_member(db, trip_id, user.id)
     editing = editors(db, trip_id)
     rows = db.execute(
-        select(Place, Candidate)
+        select(
+            *(getattr(Place, name) for name in PLACE_FIELDS),
+            Candidate.id.label("candidate_id"),
+            Candidate.status,
+            Candidate.removed_at.is_(None).label("candidate"),
+        )
         .join(Candidate, Candidate.place_id == Place.id)
         .where(Place.trip_id == trip_id, Place.deleted_at.is_(None))
         .order_by(Place.created_at, Place.id)
     )
-    return [place_dict(place, candidate, editing.get(place.id)) for place, candidate in rows]
+    # Keep the same numeric cost and UTC offset as individual write responses.
+    return [
+        dict(
+            row,
+            created_at=row["created_at"].isoformat(),
+            updated_at=row["updated_at"].isoformat(),
+            cost=jsonable_encoder(row["cost"]),
+            editing_by=editing.get(row["id"]),
+        )
+        for row in rows.mappings()
+    ]
 
 
 # Check trip access before sending the search text to the place provider.
@@ -506,22 +530,8 @@ async def remove_candidate(
     return await update_candidate(trip_id, candidate.place_id, payload, request, db, user, False)
 
 
-def item_dict(item, editing_by=None):
-    return {
-        **fields(
-            item,
-            set(ItemInput.model_fields)
-            | {
-                "id",
-                "day_id",
-                "created_by",
-                "editable_by",
-                "position",
-                "version",
-            },
-        ),
-        "editing_by": editing_by,
-    }
+def item_dict(item):
+    return {**fields(item, ITEM_FIELDS), "editing_by": None}
 
 
 def minutes(clock):
@@ -550,28 +560,36 @@ def day_dict(day, trip, items):
 
 # Group activities by day and add time suggestions and conflicts to the response.
 @router.get("/trips/{trip_id}/days")
-def list_days(trip_id: str, db: DB, user: Actor):
+def list_days(trip_id: str, db: DB, user: Actor) -> list[dict]:
     trip = require_member(db, trip_id, user.id)
     days = db.scalars(
         select(TripDay).where(TripDay.trip_id == trip_id).order_by(TripDay.day_number)
     )
     editing = editors(db, trip_id)
     grouped = {}
-    for item, place in db.execute(
-        select(ItineraryItem, Place)
-        .outerjoin(Place, Place.id == ItineraryItem.place_id)
+    durations = {}
+    rows = db.execute(
+        select(
+            *(getattr(ItineraryItem, name) for name in ITEM_FIELDS),
+            Place.duration.label("place_duration"),
+            Place.deleted_at,
+            Place.name,
+            Place.address,
+        )
+        .outerjoin(Place, (Place.id == ItineraryItem.place_id) & (Place.trip_id == trip_id))
         .where(ItineraryItem.trip_id == trip_id, ItineraryItem.deleted_at.is_(None))
         .order_by(ItineraryItem.position, ItineraryItem.id)
-    ):
-        data = item_dict(item, editing.get(item.id))
-        # Keep the name and address available after the original place is removed.
-        if place and place.deleted_at:
-            data["archived_place"] = {"name": place.name, "address": place.address}
-        grouped.setdefault(item.day_id, []).append(data)
-    result = [day_dict(day, trip, grouped.get(day.id, [])) for day in days]
-    durations = dict(
-        db.execute(select(Place.id, Place.duration).where(Place.trip_id == trip_id)).all()
     )
+    for row in rows.mappings():
+        data = {name: row[name] for name in ITEM_FIELDS}
+        data["editing_by"] = editing.get(data["id"])
+        # Keep the name and address available after the original place is removed.
+        if row["deleted_at"]:
+            data["archived_place"] = {"name": row["name"], "address": row["address"]}
+        if row["place_duration"] is not None:
+            durations[data["place_id"]] = row["place_duration"]
+        grouped.setdefault(data["day_id"], []).append(data)
+    result = [day_dict(day, trip, grouped.get(day.id, [])) for day in days]
     annotate_schedule(result, durations)
     return result
 
@@ -740,33 +758,44 @@ class RestoreVersion(Mutation):
 
 # List earlier versions alongside the current version and the member's editing rights.
 @router.get("/trips/{trip_id}/planner-history")
-def planner_history(trip_id: str, db: DB, user: Actor):
+def planner_history(trip_id: str, db: DB, user: Actor) -> list[dict]:
     require_member(db, trip_id, user.id)
+    # Join by both resource kind and trip. Deleted records are still restorable.
+    version = func.coalesce(Place.version, ItineraryItem.version)
+    editor = func.coalesce(Place.editable_by, ItineraryItem.editable_by)
     rows = db.execute(
-        select(EntityRevision, User.nickname)
+        select(
+            EntityRevision.id,
+            EntityRevision.resource_id,
+            EntityRevision.kind,
+            func.coalesce(
+                EntityRevision.snapshot["name"].as_string(),
+                EntityRevision.snapshot["title"].as_string(),
+            ).label("title"),
+            EntityRevision.version,
+            version.label("current_version"),
+            (editor == user.id).label("editable"),
+            User.nickname.label("actor"),
+            EntityRevision.created_at.label("at"),
+        )
+        .select_from(EntityRevision)
         .join(User, User.id == EntityRevision.actor_id)
-        .where(EntityRevision.trip_id == trip_id)
+        .outerjoin(
+            Place,
+            (EntityRevision.kind == "place")
+            & (Place.id == EntityRevision.resource_id)
+            & (Place.trip_id == trip_id),
+        )
+        .outerjoin(
+            ItineraryItem,
+            (EntityRevision.kind == "item")
+            & (ItineraryItem.id == EntityRevision.resource_id)
+            & (ItineraryItem.trip_id == trip_id),
+        )
+        .where(EntityRevision.trip_id == trip_id, version.is_not(None))
         .order_by(EntityRevision.created_at.desc())
     )
-    history = []
-    for revision, nickname in rows:
-        model = Place if revision.kind == "place" else ItineraryItem
-        resource = db.get(model, revision.resource_id)
-        if resource:
-            history.append(
-                {
-                    "id": revision.id,
-                    "resource_id": resource.id,
-                    "kind": revision.kind,
-                    "title": revision.snapshot.get("name") or revision.snapshot.get("title"),
-                    "version": revision.version,
-                    "current_version": resource.version,
-                    "editable": resource.editable_by == user.id,
-                    "actor": nickname,
-                    "at": as_utc(revision.created_at),
-                }
-            )
-    return history
+    return [dict(row, at=as_utc(row["at"]).isoformat()) for row in rows.mappings()]
 
 
 # Apply an earlier snapshot as a new version so the restore can also be undone.
@@ -843,7 +872,9 @@ async def restore_version(
 # Prefer the activity's time zone and fall back to the day's time zone.
 @router.get("/days/{day_id}/weather")
 async def day_weather(day_id: str, db: DB, user: Actor):
-    day = access(db, TripDay, day_id, user.id)
+    day = db.get(TripDay, day_id)
+    if not day:
+        fail(404, "not_found", "找不到這筆旅程資料。")
     trip = require_member(db, day.trip_id, user.id)
     date = day_dict(day, trip, [])["date"]
     location = db.execute(
@@ -859,7 +890,8 @@ async def day_weather(day_id: str, db: DB, user: Actor):
     ).first()
     if location is None:
         return {"available": False, "message": "尚無可用天氣預報"}
-    result = await forecast(
-        date, location.latitude, location.longitude, location.timezone or day.timezone
-    )
+    # A slow forecast provider should not occupy a database connection.
+    zone = location.timezone or day.timezone
+    db.rollback()
+    result = await forecast(date, location.latitude, location.longitude, zone)
     return {**result, "place": location.name}

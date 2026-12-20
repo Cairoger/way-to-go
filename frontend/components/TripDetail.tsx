@@ -1,6 +1,6 @@
 // Show an example itinerary or open a shared trip with live updates across its tabs.
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useReducer, useRef } from 'react';
 import {
   CalendarDays,
   MapPinned,
@@ -39,6 +39,8 @@ import { Button } from './ui/button';
 import Members from './Members';
 import OfflineTrip from './OfflineTrip';
 import { forgetOfflineTrip } from '../lib/offlineTrips';
+import { initialVersions, refreshVersions } from '../lib/tripChanges';
+import { useTripPlan } from './useTripPlan';
 // Load the larger trip tools as their tabs are opened.
 const Planner = dynamic(() => import('./Planner'), {
   ssr: false,
@@ -92,20 +94,32 @@ export default function TripDetail({
 }: Props) {
   const [section, setSection] = useState<Section>(initialSection ?? 'plan'),
     [copying, setCopying] = useState(false),
-    [refresh, setRefresh] = useState(0),
-    [metadataVersion, setMetadataVersion] = useState(0),
-    [discussionVersion, setDiscussionVersion] = useState(0),
+    [versions, refresh] = useReducer(refreshVersions, initialVersions),
+    [ready, setReady] = useState(false),
     [members, setMembers] = useState<Member[]>([]),
     [online, setOnline] = useState<string[]>([]),
     [net, setNet] = useState('連線中'),
     [sampleDay, setSampleDay] = useState(0);
   const demo = sample ? samples.find((s) => s.trip.id === trip.id) : undefined;
-  const changed = useCallback(() => setRefresh((n) => n + 1), []);
-  const metadataChanged = useCallback(() => setMetadataVersion((n) => n + 1), []);
+  const pending = useRef(new Set<string>());
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // A successful write and its WebSocket echo usually arrive in the same burst.
+  const invalidate = useCallback((type: string) => {
+    pending.current.add(type);
+    if (refreshTimer.current !== undefined) return;
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = undefined;
+      refresh([...pending.current]);
+      pending.current.clear();
+    }, 20);
+  }, []);
+  useEffect(() => () => clearTimeout(refreshTimer.current), []);
+  const plan = useTripPlan(trip.id, ready ? section : '', versions, invalidate);
+  const userId = user?.id;
   const owner = user?.id === trip.owner_id;
   // Refresh trip details and membership together and remove the offline copy if access ends.
   useEffect(() => {
-    if (sample || !user) return;
+    if (!ready || sample || !userId) return;
     let live = true;
     Promise.all([api<Trip>('/trips/' + trip.id), api<Member[]>('/trips/' + trip.id + '/members')])
       .then(([t, m]) => {
@@ -125,29 +139,21 @@ export default function TripDetail({
     return () => {
       live = false;
     };
-  }, [trip.id, metadataVersion, sample, user, update, setError, onExit]);
+  }, [trip.id, versions.metadata, ready, sample, userId, update, setError, onExit]);
   useEffect(() => {
-    if (sample || !user) return;
+    if (sample || !userId) return;
     let active = true,
+      started = false,
       socket: WebSocket | undefined,
       timer: ReturnType<typeof setTimeout>,
-      refreshTimer: ReturnType<typeof setTimeout> | undefined,
       delay = 700;
-    const pending = new Set<string>();
-    // Group nearby updates so a burst of edits causes just one refresh per affected area.
-    const invalidate = (type: string) => {
-      pending.add(type);
-      if (refreshTimer !== undefined) return;
-      refreshTimer = setTimeout(() => {
-        refreshTimer = undefined;
-        const types = [...pending];
-        pending.clear();
-        if (types.some((kind) => /^(resync|members|trip|day|place)/.test(kind))) metadataChanged();
-        if (types.some((kind) => !kind.startsWith('comment.'))) changed();
-        else setDiscussionVersion((n) => n + 1);
-      }, 30);
+    // Subscribe before taking the first snapshot. If the socket stalls, allow
+    // HTTP reads to proceed and catch up when the socket eventually connects.
+    const start = () => {
+      started = true;
+      setReady(true);
     };
-    // Refresh on every connection to catch edits missed while the socket was closed.
+    const fallback = setTimeout(start, 150);
     const connect = () => {
       if (!active) return;
       socket = new WebSocket(
@@ -160,7 +166,9 @@ export default function TripDetail({
         if (active) {
           delay = 700;
           setNet('即時同步');
-          invalidate('resync');
+          clearTimeout(fallback);
+          if (started) invalidate('resync');
+          else start();
         }
       };
       socket.onmessage = (e) => {
@@ -168,9 +176,16 @@ export default function TripDetail({
         try {
           const data = JSON.parse(e.data);
           if (data.type === 'presence') setOnline(data.members);
+          else if (data.type === 'locks' && data.resource_type)
+            invalidate('locks.' + data.resource_type);
           else if (data.type === 'notifications.changed')
             window.dispatchEvent(new Event('waytogo-notices'));
-          else if (data.type !== 'heartbeat' && data.type !== 'pong') invalidate(data.type);
+          else if (
+            typeof data.type === 'string' &&
+            data.type !== 'heartbeat' &&
+            data.type !== 'pong'
+          )
+            invalidate(data.type);
         } catch {}
       };
       socket.onclose = (e) => {
@@ -183,6 +198,7 @@ export default function TripDetail({
           onExit();
           return;
         }
+        if (!started) start();
         setNet('重新連線中');
         timer = setTimeout(connect, delay);
         delay = Math.min(delay * 2, 10000);
@@ -192,13 +208,13 @@ export default function TripDetail({
     return () => {
       active = false;
       clearTimeout(timer);
-      clearTimeout(refreshTimer);
+      clearTimeout(fallback);
       if (socket) {
         socket.onclose = null;
         socket.close();
       }
     };
-  }, [trip.id, sample, user, changed, metadataChanged, onExit, setError]);
+  }, [trip.id, sample, userId, invalidate, onExit, setError]);
   // Send the version the user saw when moving a trip to the archive, overview or trash.
   async function lifecycle(action: 'archive' | 'delete') {
     if (
@@ -234,7 +250,7 @@ export default function TripDetail({
       setCopying(false);
     }
   }
-  const shared = { trip, userId: user?.id ?? '', members, refresh, onChange: changed, setError };
+  const shared = { trip, userId: userId ?? '', members, setError };
   return (
     <>
       <div className="detail-top">
@@ -331,7 +347,10 @@ export default function TripDetail({
               {tabs.map(([id, label, Icon]) => (
                 <button
                   key={id}
-                  onClick={() => setSection(id)}
+                  onClick={() => {
+                    if (ready && net !== '即時同步') invalidate('locks');
+                    setSection(id);
+                  }}
                   aria-current={section === id ? 'page' : undefined}
                 >
                   <Icon size={16} />
@@ -344,22 +363,26 @@ export default function TripDetail({
                 tripId={trip.id}
                 userId={user.id}
                 section={section}
-                refresh={refresh}
-                onChange={changed}
+                plan={plan}
+                refresh={versions.days + versions.places}
+                onChange={invalidate}
                 setError={setError}
-                startDate={trip.start_date}
                 currency={trip.currency}
               />
             )}
-            {(section === 'polls' || section === 'comments') && (
+            {!ready && (section === 'comments' || section === 'polls') && (
+              <p role="status">讀取討論中…</p>
+            )}
+            {ready && (section === 'polls' || section === 'comments') && (
               <Decisions
                 tripId={trip.id}
                 userId={user.id}
                 members={members}
                 isOwner={owner}
                 section={section}
-                refresh={refresh + (section === 'comments' ? discussionVersion : 0)}
-                onChange={changed}
+                plan={plan}
+                refresh={versions[section]}
+                onChange={invalidate}
                 setError={setError}
               />
             )}
@@ -369,24 +392,38 @@ export default function TripDetail({
                 userId={user.id}
                 members={members}
                 online={online}
-                onChange={metadataChanged}
+                onChange={() => invalidate('members')}
                 onExit={onExit}
                 setError={setError}
               />
             )}
-            {section === 'dates' && <Availability {...shared} />}
-            {section === 'finance' && <Finance {...shared} />}
+            {section === 'dates' && (
+              <Availability {...shared} refresh={versions.dates} onChange={invalidate} />
+            )}
+            {section === 'finance' && (
+              <Finance
+                {...shared}
+                refresh={versions.finance}
+                onChange={() => invalidate('finance')}
+              />
+            )}
             {section === 'files' && (
               <AttachmentLibrary
                 tripId={trip.id}
                 userId={user.id}
                 members={members}
-                refresh={refresh}
-                onChange={changed}
+                refresh={versions.files}
               />
             )}
             {(section === 'tasks' || section === 'bookings') && (
-              <Preparation key={section} {...shared} section={section} />
+              <Preparation
+                key={section}
+                {...shared}
+                section={section}
+                plan={plan}
+                refresh={versions[section]}
+                onChange={() => invalidate(section === 'tasks' ? 'tasks' : 'booking')}
+              />
             )}
             {(owner || canCreateTrip(user)) && (
               <div className="lifecycle">

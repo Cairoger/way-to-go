@@ -3,6 +3,7 @@
 import logging
 from collections import Counter, defaultdict
 from datetime import date, datetime
+from itertools import batched
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header
@@ -162,29 +163,69 @@ def validate_option(db: Session, trip_id: str, kind: str, option: OptionInput):
     return option.text
 
 
-# Show only the viewer's ballot until voting closes, then reveal the ballots and totals.
+# Decide visibility once per round. Only fetch other members' ballots for closed rounds.
+def round_views(db, rounds, viewer):
+    result = {}
+    for batch in batched(rounds, 500):
+        ids = [r.id for r in batch]
+        closed = {r.id for r in batch if is_closed(r)}
+        options = defaultdict(list)
+        ballots = defaultdict(list)
+        selections = defaultdict(list)
+        for option in db.execute(
+            select(PollOption.id, PollOption.round_id, PollOption.option_text, PollOption.place_id)
+            .where(PollOption.round_id.in_(ids))
+            .order_by(PollOption.ordinal)
+        ):
+            options[option.round_id].append(option)
+        visible = Ballot.round_id.in_(closed) | (
+            Ballot.round_id.in_(set(ids) - closed) & (Ballot.user_id == viewer)
+        )
+        for ballot in db.execute(
+            select(
+                Ballot.id,
+                Ballot.round_id,
+                Ballot.user_id,
+                Ballot.version,
+                Ballot.options_version,
+                User.nickname,
+            )
+            .join(User, User.id == Ballot.user_id)
+            .where(visible)
+            .order_by(Ballot.submitted_at, Ballot.id)
+        ):
+            ballots[ballot.round_id].append(ballot)
+        ballot_ids = (b.id for group in ballots.values() for b in group)
+        for group in batched(ballot_ids, 500):
+            for choice in db.execute(
+                select(
+                    BallotChoice.ballot_id,
+                    BallotChoice.option_id,
+                    BallotChoice.rank,
+                    BallotChoice.value,
+                )
+                .join(PollOption, PollOption.id == BallotChoice.option_id)
+                .where(BallotChoice.ballot_id.in_(group))
+                .order_by(BallotChoice.rank, PollOption.ordinal)
+            ):
+                selections[choice.ballot_id].append(choice)
+        for r in batch:
+            result[r.id] = round_fields(
+                r, viewer, r.id in closed, options[r.id], ballots[r.id], selections
+            )
+    return result
+
+
 def round_view(db: Session, round_: PollRound, viewer: str):
-    options = get_options(db, round_)
-    closed = is_closed(round_)
-    ballots_query = (
-        select(Ballot, User.nickname)
-        .join(User, User.id == Ballot.user_id)
-        .where(Ballot.round_id == round_.id)
-    )
-    if not closed:
-        ballots_query = ballots_query.where(Ballot.user_id == viewer)
-    ballots = list(db.execute(ballots_query.order_by(Ballot.submitted_at, Ballot.id)))
+    return round_views(db, [round_], viewer)[round_.id]
+
+
+def round_fields(round_, viewer, closed, options, ballots, selections):
     choices = defaultdict(list)
     ratings = defaultdict(dict)
     counts = Counter()
-    if ballots:
-        ids = [ballot.id for ballot, _ in ballots]
-        for choice in db.scalars(
-            select(BallotChoice)
-            .join(PollOption, PollOption.id == BallotChoice.option_id)
-            .where(BallotChoice.ballot_id.in_(ids))
-            .order_by(BallotChoice.rank, PollOption.ordinal)
-        ):
+    for ballot in ballots:
+        for choice in selections[ballot.id]:
             choices[choice.ballot_id].append(choice.option_id)
             if choice.value is not None:
                 ratings[choice.ballot_id][choice.option_id] = choice.value
@@ -196,14 +237,14 @@ def round_view(db: Session, round_: PollRound, viewer: str):
                 elif round_.mode == "ranked":
                     points = len(options) - choice.rank + 1
                 counts[choice.option_id] += points
-    mine = next((b for b, _ in ballots if b.user_id == viewer), None)
+    mine = next((b for b in ballots if b.user_id == viewer), None)
     result = {
         "id": round_.id,
         "number": round_.number,
         "title": round_.title,
         "kind": round_.kind,
         "mode": round_.mode,
-        "deadline": as_utc(round_.deadline) if round_.deadline else None,
+        "deadline": as_utc(round_.deadline).isoformat() if round_.deadline else None,
         "closed": closed,
         "options": [{"id": o.id, "text": o.option_text, "place_id": o.place_id} for o in options],
         "my_choices": choices[mine.id] if mine else [],
@@ -221,27 +262,43 @@ def round_view(db: Session, round_: PollRound, viewer: str):
             "ballots": [
                 {
                     "user_id": b.user_id,
-                    "nickname": nickname,
+                    "nickname": b.nickname,
                     "option_ids": choices[b.id],
                     "ratings": ratings[b.id],
                 }
-                for b, nickname in ballots
+                for b in ballots
             ],
         }
     return result
 
 
+def poll_views(db, polls, viewer):
+    result = []
+    for batch in batched(polls, 500):
+        rounds = db.scalars(
+            select(PollRound)
+            .where(PollRound.poll_id.in_([poll.id for poll in batch]))
+            .order_by(PollRound.number.desc())
+        ).all()
+        views = round_views(db, rounds, viewer)
+        by_poll = defaultdict(list)
+        for r in rounds:
+            by_poll[r.poll_id].append(views[r.id])
+        result.extend(
+            {
+                "id": poll.id,
+                "created_by": poll.created_by,
+                "editable_by": poll.editable_by,
+                "version": poll.version,
+                "rounds": by_poll[poll.id],
+            }
+            for poll in batch
+        )
+    return result
+
+
 def poll_view(db: Session, poll: Poll, viewer: str):
-    rounds = db.scalars(
-        select(PollRound).where(PollRound.poll_id == poll.id).order_by(PollRound.number.desc())
-    )
-    return {
-        "id": poll.id,
-        "created_by": poll.created_by,
-        "editable_by": poll.editable_by,
-        "version": poll.version,
-        "rounds": [round_view(db, r, viewer) for r in rounds],
-    }
+    return poll_views(db, [poll], viewer)[0]
 
 
 async def changed(db, poll, actor, action):
@@ -253,10 +310,10 @@ async def changed(db, poll, actor, action):
 
 # Return each poll with its newest round first and results tailored to this member.
 @router.get("/trips/{trip_id}/polls")
-def list_polls(trip_id: str, db: Db, actor: Actor):
+def list_polls(trip_id: str, db: Db, actor: Actor) -> list[dict]:
     require_member(db, trip_id, actor.id)
     polls = db.scalars(select(Poll).where(Poll.trip_id == trip_id).order_by(Poll.created_at.desc()))
-    return [poll_view(db, p, actor.id) for p in polls]
+    return poll_views(db, polls, actor.id)
 
 
 def creation_id(db: Session, model, actor: User, trip_id: str, body: BaseModel, key: str | None):
@@ -538,14 +595,14 @@ def serialize_comment(comment, nickname, images=()):
         "attachments": [] if comment.deleted else images,
         "deleted": comment.deleted,
         "version": comment.version,
-        "created_at": as_utc(comment.created_at),
-        "updated_at": as_utc(comment.updated_at) if comment.updated_at else None,
+        "created_at": as_utc(comment.created_at).isoformat(),
+        "updated_at": as_utc(comment.updated_at).isoformat() if comment.updated_at else None,
     }
 
 
 # Return the discussion in posting order with only attachments this member can read.
 @router.get("/trips/{trip_id}/comments")
-def list_comments(trip_id: str, db: Db, actor: Actor):
+def list_comments(trip_id: str, db: Db, actor: Actor) -> list[dict]:
     require_member(db, trip_id, actor.id)
     rows = db.execute(
         select(Comment, User.nickname)

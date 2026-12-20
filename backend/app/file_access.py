@@ -1,6 +1,7 @@
 # A member's access to an attachment depends on both the file and the records it links to.
 
 from collections import defaultdict
+from itertools import batched
 
 from sqlalchemy import delete, select
 
@@ -11,25 +12,33 @@ from .finance_models import Expense
 from .planning_models import ItineraryItem
 from .preparation_models import Booking, Task
 
-MODELS = {
-    "item": ItineraryItem,
-    "task": Task,
-    "expense": Expense,
-    "booking": Booking,
-    "comment": Comment,
+# Only project the fields needed to enforce each link's visibility.
+TARGETS = {
+    "item": (ItineraryItem, (ItineraryItem.deleted_at,)),
+    "task": (Task, (Task.scope, Task.created_by)),
+    "expense": (Expense, ()),
+    "booking": (Booking, (Booking.created_by, Booking.segments, Booking.stay)),
+    "comment": (Comment, (Comment.deleted, Comment.author_id)),
 }
 
 
 # Each link can restrict who may open a file, even when the file is shared.
-def target_access(db, trip_id, kind, target_id, user_id, *, writing=False, owns_file=False):
+def target_access(
+    db, trip_id, kind, target_id, user_id, *, writing=False, owns_file=False, targets=None
+):
     if kind == "draft":
         return target_id == user_id
     if kind == "trip":
         return target_id == trip_id
-    model = MODELS.get(kind)
-    row = db.get(model, target_id) if model and target_id else None
+    if kind not in TARGETS:
+        return False
+    model, _ = TARGETS[kind]
+    if targets is not None:
+        row = targets.get((kind, target_id))
+    else:
+        row = db.get(model, target_id) if target_id else None
     if not row:
-        return owns_file and model is not None
+        return owns_file
     if row.trip_id != trip_id:
         return False
     if kind == "item":
@@ -64,8 +73,12 @@ def grants_for(db, file_id):
 
 
 # Private files require ownership or a place on the reader list.
-def allowed(db, row, user_id, links=None):
-    if row.private and user_id != row.owner_id and user_id not in grants_for(db, row.id):
+def allowed(db, row, user_id, links=None, *, grants=None, targets=None):
+    if (
+        row.private
+        and user_id != row.owner_id
+        and user_id not in (grants if grants is not None else grants_for(db, row.id))
+    ):
         return False
     # Even a direct download must pass the access check for every linked record.
     links = links if links is not None else links_for(db, row.id)
@@ -73,15 +86,23 @@ def allowed(db, row, user_id, links=None):
         return user_id == row.owner_id
     for link in links:
         if not target_access(
-            db, row.trip_id, link.kind, link.target_id, user_id, owns_file=row.owner_id == user_id
+            db,
+            row.trip_id,
+            link.kind,
+            link.target_id,
+            user_id,
+            owns_file=row.owner_id == user_id,
+            targets=targets,
         ):
             return False
     return True
 
 
 # Only the file owner can see who has explicit permission to read it.
-def file_card(db, row, user_id, links=None):
+def file_card(db, row, user_id, links=None, grants=None):
     links = links_for(db, row.id) if links is None else links
+    if row.owner_id == user_id and grants is None:
+        grants = grants_for(db, row.id)
     return {
         "id": row.id,
         "filename": row.filename,
@@ -91,27 +112,68 @@ def file_card(db, row, user_id, links=None):
         "owner_id": row.owner_id,
         "editable": row.owner_id == user_id,
         "private": row.private,
-        "reader_ids": grants_for(db, row.id) if row.owner_id == user_id else [],
+        "reader_ids": grants if row.owner_id == user_id else [],
         "version": row.version,
         "removed": bool(row.removed_at),
-        "created_at": row.created_at,
+        "created_at": row.created_at.isoformat(),
         "links": [{"kind": x.kind, "target_id": x.target_id} for x in links],
     }
+
+
+# Fetch all links, including those outside a filtered list. Every link must pass
+# the same access checks as an individual download. Never load the attachment bytes.
+def readable_files(db, rows, user_id):
+    for batch in batched(rows, 500):
+        ids = [row.id for row in batch]
+        grants = defaultdict(list)
+        for file_id, reader in db.execute(
+            select(FilePermission.file_id, FilePermission.user_id).where(
+                FilePermission.file_id.in_(ids)
+            )
+        ):
+            grants[file_id].append(reader)
+        links = defaultdict(list)
+        by_kind = defaultdict(set)
+        for link in db.execute(
+            select(FileLink.file_id, FileLink.kind, FileLink.target_id).where(
+                FileLink.file_id.in_(ids)
+            )
+        ):
+            links[link.file_id].append(link)
+            if link.kind in TARGETS:
+                by_kind[link.kind].add(link.target_id)
+        targets = {}
+        for kind, target_ids in by_kind.items():
+            model, fields = TARGETS[kind]
+            for group in batched(target_ids, 500):
+                for target in db.execute(
+                    select(model.id, model.trip_id, *fields).where(model.id.in_(group))
+                ):
+                    targets[kind, target.id] = target
+        for row in batch:
+            related, readers = links[row.id], grants[row.id]
+            if allowed(db, row, user_id, related, grants=readers, targets=targets):
+                yield row, related, readers
 
 
 # Group visible attachments by the record they belong to.
 def bound_files(db, trip_id, kind, user_id, target_ids=None):
     stmt = (
-        select(TripFile, FileLink.target_id)
+        select(TripFile)
         .join(FileLink, FileLink.file_id == TripFile.id)
         .where(TripFile.trip_id == trip_id, FileLink.kind == kind, TripFile.removed_at.is_(None))
     )
     if target_ids is not None:
+        target_ids = set(target_ids)
         stmt = stmt.where(FileLink.target_id.in_(target_ids))
     result = defaultdict(list)
-    for row, target in db.execute(stmt.order_by(TripFile.created_at, TripFile.id)):
-        if allowed(db, row, user_id):
-            result[target].append({"id": row.id, "filename": row.filename, "mime": row.mime})
+    rows = db.scalars(stmt.order_by(TripFile.created_at, TripFile.id)).unique()
+    for row, links, _ in readable_files(db, rows, user_id):
+        for link in links:
+            if link.kind == kind and (target_ids is None or link.target_id in target_ids):
+                result[link.target_id].append(
+                    {"id": row.id, "filename": row.filename, "mime": row.mime}
+                )
     return result
 
 

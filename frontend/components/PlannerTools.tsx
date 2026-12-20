@@ -1,6 +1,6 @@
 // The planner offers daily forecasts, version history and a printable itinerary.
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { CloudSun, History, Printer } from 'lucide-react';
 import { api } from '../lib/api';
 import { PlanningDialog } from './PlannerForms';
@@ -14,6 +14,7 @@ type Weather = {
   code?: number;
   place?: string;
 };
+export type ForecastCache = Map<string, { key: string; expires: number; result: Promise<Weather> }>;
 function condition(code: number) {
   if (code === 0) return '晴朗';
   if (code <= 3) return '多雲';
@@ -26,40 +27,60 @@ function condition(code: number) {
   return '雷雨';
 }
 // Request a forecast for a dated day only if a stop has coordinates in the /places response.
-export function DayWeather({ day, places }: { day: TripDay; places: Place[] }) {
+export function DayWeather({
+  day,
+  places,
+  cache,
+}: {
+  day: TripDay;
+  places: ReadonlyMap<string, Place>;
+  cache: RefObject<ForecastCache>;
+}) {
   const [weather, setWeather] = useState<Weather | null>(null);
-  const location = day.items
-    .map((i) => places.find((p) => p.id === i.place_id))
-    .find((p) => p?.latitude != null);
-  // Track the date, the day's time zone and the first mapped stop still listed in /places.
-  // The server may use an earlier stop whose place was removed from that list.
-  // Changing only the activity's time zone does not trigger a new request.
-  const dependency = [
-    day.id,
-    day.date,
-    day.timezone,
-    location?.id,
-    location?.latitude,
-    location?.longitude,
-  ].join('|');
+  const firstStop = day.items.find((i) => i.place_id && places.get(i.place_id)?.latitude != null);
+  const location = firstStop?.place_id ? places.get(firstStop.place_id) : undefined;
+  // The server prefers the first mapped activity's time zone to the day default.
+  const key =
+    location && day.date
+      ? JSON.stringify([
+          day.date,
+          firstStop?.timezone || day.timezone,
+          location.id,
+          location.name,
+          location.latitude,
+          location.longitude,
+        ])
+      : null;
   useEffect(() => {
     let live = true;
-    setWeather(null);
-    if (!location || !day.date) {
+    if (!key) {
       setWeather({ available: false });
       return;
     }
-    api<Weather>(`/days/${day.id}/weather`)
+    // Share requests during rapid day changes. Keep at most one result per day
+    // in the open trip and allow unavailable forecasts to be retried after a minute.
+    const entries = cache.current;
+    const previous = entries.get(day.id);
+    let result: Promise<Weather>;
+    if (previous?.key === key && previous.expires > Date.now()) {
+      result = previous.result;
+    } else {
+      setWeather(null);
+      result = api<Weather>(`/days/${day.id}/weather`);
+      entries.set(day.id, { key, result, expires: Date.now() + 60000 });
+    }
+    result
       .then((value) => {
         if (live) setWeather(value);
       })
       .catch(() => {
+        if (entries.get(day.id)?.result === result) entries.delete(day.id);
         if (live) setWeather({ available: false });
       });
     return () => {
       live = false;
     };
-  }, [day.id, day.date, dependency, !!location]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [day.id, key, cache]);
   return (
     <div className="wp-weather">
       <CloudSun size={18} />
@@ -99,7 +120,7 @@ function RevisionList({
 }: {
   tripId: string;
   refresh: number;
-  changed(): void;
+  changed(event: string): void;
 }) {
   const [rows, setRows] = useState<Revision[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -142,7 +163,7 @@ function RevisionList({
       });
       token = undefined;
       setRestored(`已復原「${row.title}」`);
-      changed();
+      changed(row.kind + '.restored');
     } catch (e) {
       setError(e instanceof Error ? e.message : '復原失敗。');
     } finally {
@@ -184,11 +205,12 @@ function RevisionList({
 
 // Build a short schedule or include addresses, local times and durations for each activity.
 export function printableDays(days: TripDay[], places: Place[], detailed: boolean) {
+  const byId = new Map(places.map((p) => [p.id, p]));
   return days.map((day) => ({
     heading: `Day ${day.day_number}${day.date ? ' · ' + day.date : ''}${day.title ? ' · ' + day.title : ''}`,
     timezone: day.timezone,
     rows: day.items.map((item) => {
-      const place = places.find((p) => p.id === item.place_id);
+      const place = item.place_id ? byId.get(item.place_id) : undefined;
       const clock =
         item.start_time || (item.suggested_time ? '建議 ' + item.suggested_time : '時間未定');
       return {
@@ -314,7 +336,7 @@ export function PlannerTools({
   days: TripDay[];
   places: Place[];
   refresh: number;
-  onChange(): void;
+  onChange(event: string): void;
 }) {
   const [mode, setMode] = useState<'history' | 'print' | null>(null);
   return (

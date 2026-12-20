@@ -1,14 +1,26 @@
 // Task and booking forms share the trip details and activity choices defined here.
+import { useMemo } from 'react';
 import type { Member, Trip } from '../lib/trips';
-export type PrepProps = {
+export type PrepProps<Change = void> = {
   trip: Trip;
   userId: string;
   members: Member[];
   refresh: number;
-  onChange: () => void;
+  onChange: (change: Change) => void;
   setError: (s: string) => void;
 };
 export type DayRef = { id: string; day_number: number; items: { id: string; title: string }[] };
+export function useActivityNames(days: DayRef[]) {
+  return useMemo(
+    () =>
+      new Map(
+        days.flatMap((d) =>
+          d.items.map((item) => [item.id, `Day ${d.day_number} · ${item.title}`] as const),
+        ),
+      ),
+    [days],
+  );
+}
 // Keep a removed activity in the options so an unrelated edit preserves the existing link.
 export function ItemOptions({ days, linkedId }: { days: DayRef[]; linkedId?: string | null }) {
   return (

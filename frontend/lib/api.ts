@@ -15,6 +15,7 @@ export async function api<T>(
   method = 'GET',
   body?: unknown,
   idempotencyKey?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -32,7 +33,9 @@ export async function api<T>(
       cache: 'no-store',
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(18000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(18000)])
+        : AbortSignal.timeout(18000),
     });
   } catch {
     throw new ApiError('連線逾時或網路中斷，請稍後再試。', 0, 'NETWORK');

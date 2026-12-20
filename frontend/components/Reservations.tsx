@@ -1,13 +1,13 @@
 // Manage flight and lodging bookings with separate controls for shared and private details.
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { BedDouble, ExternalLink, LockKeyhole, MapPin, Plane, Plus } from 'lucide-react';
 import { api } from '../lib/api';
 import { errorText, type Member } from '../lib/trips';
 import { Button } from './ui/button';
 import { AttachmentButton } from './Attachments';
 import { Modal } from './ui/dialog';
-import { ItemOptions, type DayRef, type PrepProps } from './preparationTypes';
+import { ItemOptions, useActivityNames, type DayRef, type PrepProps } from './preparationTypes';
 type Passenger = { user_id: string; seat?: string; baggage?: string };
 type Leg = {
   airline: string;
@@ -529,12 +529,14 @@ export default function Bookings({
   days,
   onChange,
   setError,
-}: PrepProps & { rows: Booking[]; days: DayRef[] }) {
+}: PrepProps<Booking | string> & { rows: Booking[]; days: DayRef[] }) {
   const [kind, setKind] = useState<Booking['kind']>('flight'),
     [editing, setEditing] = useState<Booking | 'new' | null>(null);
   const base = '/trips/' + trip.id + '/bookings';
   const visible = rows.filter((r) => r.kind === kind);
-  const name = (id: string) => members.find((m) => m.id === id)?.nickname || '已退出的旅伴';
+  const activityNames = useActivityNames(days);
+  const names = useMemo(() => new Map(members.map((m) => [m.id, m.nickname])), [members]);
+  const name = (id: string) => names.get(id) || '已退出的旅伴';
   return (
     <section className="prep-root">
       <div className="prep-heading">
@@ -641,14 +643,8 @@ export default function Bookings({
                   外部預訂資訊
                 </a>
               )}
-              {days.flatMap((d) =>
-                d.items
-                  .filter((i) => i.id === b.item_id)
-                  .map((i) => (
-                    <span key={i.id}>
-                      Day {d.day_number} · {i.title}
-                    </span>
-                  )),
+              {b.item_id && activityNames.has(b.item_id) && (
+                <span>{activityNames.get(b.item_id)}</span>
               )}
             </div>
             {b.created_by === userId && (
@@ -659,7 +655,7 @@ export default function Bookings({
                     if (!confirm('確定刪除這筆預訂紀錄？')) return;
                     try {
                       await api(base + '/' + b.id, 'DELETE', { version: b.version });
-                      onChange();
+                      onChange(b.id);
                     } catch (e) {
                       setError(errorText(e));
                     }
@@ -686,14 +682,14 @@ export default function Bookings({
           members={members}
           close={() => setEditing(null)}
           save={async (p) => {
-            await api(
+            const saved = await api<Booking>(
               editing === 'new'
                 ? base
                 : base + '/' + editing.id + (editing.can_edit_public ? '/public' : ''),
               editing === 'new' ? 'POST' : 'PUT',
               p,
             );
-            onChange();
+            onChange(saved);
           }}
         />
       )}

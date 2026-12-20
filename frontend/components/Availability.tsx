@@ -18,7 +18,7 @@ type Props = {
   userId: string;
   members: Member[];
   refresh: number;
-  onChange: () => void;
+  onChange: (event: string) => void;
   setError: (message: string) => void;
 };
 
@@ -64,14 +64,14 @@ export default function Availability({
     try {
       await api(url, method, body);
       setNotice(message);
-      onChange();
+      onChange(url.startsWith(path) ? 'availability' : 'trip');
       return true;
     } catch (error) {
       setError(errorText(error));
+      setRevision((n) => n + 1);
       return false;
     } finally {
       setBusy(false);
-      setRevision((n) => n + 1);
     }
   }
   // Treat a missing end date as a single day and include the original version for edits.

@@ -639,6 +639,8 @@ legend {
   gap: 17px;
 }
 .trip-card {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 17rem;
   min-width: 0;
   background: var(--white);
   border: 1px solid #dce0d5;
@@ -648,6 +650,9 @@ legend {
     transform 0.18s,
     border-color 0.18s,
     box-shadow 0.18s;
+}
+.trip-card.list-card {
+  contain-intrinsic-block-size: auto 6rem;
 }
 .trip-card:hover {
   transform: translateY(-2px);

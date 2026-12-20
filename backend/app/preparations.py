@@ -1,8 +1,10 @@
 # Trip members manage shared and personal tasks, flight bookings, and stays here.
 
 from calendar import monthrange
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from itertools import batched
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header
@@ -109,15 +111,46 @@ def assignments(db, task_id):
     return db.scalars(select(TaskAssignee).where(TaskAssignee.task_id == task_id)).all()
 
 
+# Load each collection separately so repeated periods never multiply assignees.
+def task_views(db, tasks, user_id):
+    result = []
+    for batch in batched(tasks, 500):
+        ids = [task.id for task in batch]
+        people = defaultdict(list)
+        periods = defaultdict(list)
+        for person in db.execute(
+            select(TaskAssignee.task_id, TaskAssignee.user_id, TaskAssignee.state, User.nickname)
+            .join(User, User.id == TaskAssignee.user_id)
+            .where(TaskAssignee.task_id.in_(ids))
+            .order_by(User.nickname, User.id)
+        ):
+            people[person.task_id].append(person)
+        for period in db.execute(
+            select(
+                TaskOccurrence.task_id,
+                TaskOccurrence.period,
+                TaskOccurrence.due_date,
+                TaskOccurrence.completed_at,
+                TaskOccurrence.progress,
+            )
+            .where(TaskOccurrence.task_id.in_(ids))
+            .order_by(TaskOccurrence.period)
+        ):
+            periods[period.task_id].append(period)
+        files = bound_files(db, batch[0].trip_id, "task", user_id, ids)
+        result.extend(
+            task_fields(row, people[row.id], periods[row.id], files[row.id]) for row in batch
+        )
+    return result
+
+
+def task_json(db, row, user_id):
+    return task_views(db, [row], user_id)[0]
+
+
 # Combine everyone's progress into one task status and include files this member can read.
-def task_json(db, row, user_id, linked=None):
-    people = db.execute(
-        select(TaskAssignee, User.nickname)
-        .join(User, User.id == TaskAssignee.user_id)
-        .where(TaskAssignee.task_id == row.id)
-        .order_by(User.nickname, User.id)
-    ).all()
-    states = [a.state for a, _ in people]
+def task_fields(row, people, periods, linked):
+    states = [a.state for a in people]
     return {
         **{
             k: getattr(row, k)
@@ -137,28 +170,17 @@ def task_json(db, row, user_id, linked=None):
             )
         },
         "assignees": [
-            {"user_id": a.user_id, "nickname": name, "state": a.state} for a, name in people
+            {"user_id": a.user_id, "nickname": a.nickname, "state": a.state} for a in people
         ],
-        "attachment_ids": [
-            f["id"]
-            for f in (
-                linked
-                if linked is not None
-                else bound_files(db, row.trip_id, "task", user_id, [row.id])[row.id]
-            )
-        ],
+        "attachment_ids": [f["id"] for f in linked],
         "completed_periods": [
             {
                 "period": entry.period,
                 "due_date": entry.due_date,
-                "completed_at": entry.completed_at,
+                "completed_at": entry.completed_at.isoformat(),
                 "progress": entry.progress,
             }
-            for entry in db.scalars(
-                select(TaskOccurrence)
-                .where(TaskOccurrence.task_id == row.id)
-                .order_by(TaskOccurrence.period)
-            )
+            for entry in periods
         ],
         "state": "done"
         if states and all(s == "done" for s in states)
@@ -215,15 +237,14 @@ async def finish_task(db, row, actor, action):
 
 # Show shared tasks and the viewer's own tasks, with undated tasks last.
 @router.get("/trips/{trip_id}/tasks")
-def list_tasks(trip_id: str, db: DB, user: Actor):
+def list_tasks(trip_id: str, db: DB, user: Actor) -> list[dict]:
     require_member(db, trip_id, user.id)
     query = (
         select(Task)
         .where(Task.trip_id == trip_id, or_(Task.scope == "shared", Task.created_by == user.id))
         .order_by(Task.due_date.asc().nulls_last(), Task.created_at, Task.id)
     )
-    linked = bound_files(db, trip_id, "task", user.id)
-    return [task_json(db, row, user.id, linked[row.id]) for row in db.scalars(query)]
+    return task_views(db, db.scalars(query), user.id)
 
 
 # Save the task, its assignees, and any attachments together.

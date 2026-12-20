@@ -79,7 +79,6 @@ export default function Finance({ trip, userId, refresh, onChange, setError }: P
     try {
       await api(root + path, method, body);
       setDialog(null);
-      setTick((n) => n + 1);
       setMessage('旅費紀錄已更新。');
       onChange();
     } catch (err) {

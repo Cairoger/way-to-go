@@ -306,6 +306,8 @@
   gap: 0.85rem;
 }
 .wp-place-card {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 14rem;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -348,6 +350,8 @@
   background: #e4eae1;
 }
 .wp-map-line {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3rem;
   border-top: 1px solid #e3e8e0;
   padding: 0.6rem 1rem;
   font-size: 0.9rem;

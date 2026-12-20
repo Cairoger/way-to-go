@@ -21,7 +21,7 @@ from .core import (
     fail,
     require_member,
 )
-from .file_access import allowed, check_target, file_card, links_for
+from .file_access import allowed, check_target, file_card, links_for, readable_files
 from .file_formats import inspect_file
 from .file_models import FileLink, FilePermission, TripFile
 from .models import Membership, utcnow
@@ -88,7 +88,7 @@ def list_files(
     kind: LinkKind | None = None,
     target_id: str | None = None,
     recycled: bool = False,
-):
+) -> list[dict]:
     require_member(db, trip_id, user.id)
     q = select(TripFile).where(TripFile.trip_id == trip_id)
     if kind:
@@ -101,12 +101,11 @@ def list_files(
         if recycled
         else q.where(TripFile.removed_at.is_(None))
     )
-    result = []
-    for row in db.scalars(q.order_by(TripFile.created_at.desc(), TripFile.id)):
-        links = links_for(db, row.id)
-        if allowed(db, row, user.id, links):
-            result.append(file_card(db, row, user.id, links))
-    return result
+    rows = db.scalars(q.order_by(TripFile.created_at.desc(), TripFile.id))
+    return [
+        file_card(db, row, user.id, links, grants)
+        for row, links, grants in readable_files(db, rows, user.id)
+    ]
 
 
 # Report the size limit per file, the total trip quota and the file count limit per batch.

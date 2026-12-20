@@ -1,7 +1,7 @@
 // Trip members can vote on dates and places or discuss plans in comment threads.
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -22,6 +22,8 @@ import { api } from '../lib/api';
 import type { Member } from '../lib/trips';
 import { uploadFiles, type FileInfo } from './Attachments';
 import type { Place } from './plannerTypes';
+import type { TripPlan } from './useTripPlan';
+import { reconcile, useTripList } from './useTripList';
 import './decisions.css';
 
 type Option = { id: string; text: string; place_id: string | null };
@@ -89,18 +91,21 @@ type Props = {
   isOwner: boolean;
   section: 'polls' | 'comments';
   refresh: number;
-  onChange: () => void;
+  plan: TripPlan;
+  onChange: (event: string) => void;
   setError: (message: string) => void;
 };
 type Save = (url: string, method: string, body: unknown, notice: string) => Promise<boolean>;
 
+const dateTime = new Intl.DateTimeFormat('zh-TW', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function localTime(value: string) {
-  return new Date(value).toLocaleString('zh-TW', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return dateTime.format(new Date(value));
 }
 
 function inputDateTime(value: string | null) {
@@ -710,6 +715,104 @@ function PollCard({
   );
 }
 
+type CommentActions = {
+  comments: Comment[];
+  members: Member[];
+  userId: string;
+  isOwner: boolean;
+  save: Save;
+  start(comment: Comment, type: 'reply' | 'edit'): void;
+};
+
+// Draft keystrokes should not reformat or reconcile the whole conversation.
+const CommentList = memo(function CommentList({
+  comments,
+  members,
+  userId,
+  isOwner,
+  save,
+  start,
+}: CommentActions) {
+  const threads = new Map(comments.map((c) => [c.id, c]));
+  const names = new Map(members.map((m) => [m.id, m.nickname]));
+  // Look up the latest nickname by ID and fall back to the name stored in the mention.
+  function renderMentions(content: string) {
+    return content.replace(
+      /@\[([^\]\n]{1,100})\]\(([\da-f-]{36})\)/gi,
+      (_, name, id) => '@' + (names.get(id) ?? name),
+    );
+  }
+  return (
+    <>
+      {comments.map((c) => {
+        const parent = c.parent_id ? threads.get(c.parent_id) : undefined;
+        return (
+          <article className="dc-panel dc-comment" key={c.id} id={'comment-' + c.id} tabIndex={-1}>
+            <div className="dc-author">
+              <span className="dc-avatar" aria-hidden>
+                {Array.from(c.nickname)[0]}
+              </span>
+              <div>
+                <strong>{c.nickname}</strong>
+                <small>
+                  {localTime(c.created_at)}
+                  {c.updated_at && !c.deleted ? ' · 已編輯' : ''}
+                </small>
+              </div>
+            </div>
+            {parent && (
+              <blockquote>
+                回覆 {parent.nickname} ·{' '}
+                {parent.deleted ? '留言已刪除' : renderMentions(parent.content)}
+              </blockquote>
+            )}
+            <p>{c.deleted ? '此留言已刪除' : renderMentions(c.content)}</p>
+            {!c.deleted &&
+              c.attachments?.map((img) => (
+                <a key={img.id} href={'/api/v1/files/' + img.id + '/download'} download>
+                  <img
+                    className="af-comment-image"
+                    alt={img.filename}
+                    src={'/api/v1/files/' + img.id + '/preview'}
+                    loading="lazy"
+                  />
+                </a>
+              ))}
+            {!c.deleted && (
+              <div className="dc-actions">
+                <button onClick={() => start(c, 'reply')}>
+                  <Reply size={14} /> 回覆
+                </button>
+                {c.author_id === userId && (
+                  <button onClick={() => start(c, 'edit')}>
+                    <Pencil size={14} /> 編輯
+                  </button>
+                )}
+                {(c.author_id === userId || isOwner) && (
+                  <button
+                    className="dc-danger"
+                    onClick={() => {
+                      if (window.confirm('確定刪除這則留言？'))
+                        void save(
+                          '/comments/' + c.id,
+                          'DELETE',
+                          { version: c.version },
+                          '已刪除留言',
+                        );
+                    }}
+                  >
+                    刪除
+                  </button>
+                )}
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </>
+  );
+});
+
 // Use one draft for a new comment, a reply or an edit to an existing comment.
 function Discussion({
   comments,
@@ -737,13 +840,6 @@ function Discussion({
     const id = location.hash.match(/^#comment-([a-f0-9-]{36})$/i)?.[1];
     if (id) document.getElementById('comment-' + id)?.focus();
   }, []);
-  // Look up the latest nickname by ID and fall back to the name stored in the mention.
-  function renderMentions(content: string) {
-    return content.replace(
-      /@\[([^\]\n]{1,100})\]\(([\da-f-]{36})\)/gi,
-      (_, name, id) => '@' + (members.find((m) => m.id === id)?.nickname ?? name),
-    );
-  }
   // Include the member ID in each mention to tell people with the same nickname apart.
   function addMention(id: string) {
     const member = members.find((m) => m.id === id);
@@ -760,14 +856,14 @@ function Discussion({
       input.current?.setSelectionRange(start + token.length, start + token.length);
     });
   }
-  function start(comment: Comment, type: 'edit' | 'reply') {
+  const start = useCallback((comment: Comment, type: 'edit' | 'reply') => {
     setTarget({ comment, type });
     setImages(type === 'edit' ? comment.attachments || [] : []);
     setSelected([]);
     setImageError('');
     setDraft(type === 'edit' ? comment.content : '');
     input.current?.focus();
-  }
+  }, []);
   // Upload images as drafts first and keep their IDs if saving the comment fails.
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -813,7 +909,6 @@ function Discussion({
       setSending(false);
     }
   }
-  const threads = new Map(comments.map((c) => [c.id, c]));
   return (
     <>
       <div className="dc-heading">
@@ -921,76 +1016,17 @@ function Discussion({
           <h3>留下第一則留言</h3>
         </div>
       )}
-      {comments.map((c) => {
-        const parent = c.parent_id ? threads.get(c.parent_id) : undefined;
-        return (
-          <article className="dc-panel dc-comment" key={c.id} id={'comment-' + c.id} tabIndex={-1}>
-            <div className="dc-author">
-              <span className="dc-avatar" aria-hidden>
-                {Array.from(c.nickname)[0]}
-              </span>
-              <div>
-                <strong>{c.nickname}</strong>
-                <small>
-                  {localTime(c.created_at)}
-                  {c.updated_at && !c.deleted ? ' · 已編輯' : ''}
-                </small>
-              </div>
-            </div>
-            {parent && (
-              <blockquote>
-                回覆 {parent.nickname} ·{' '}
-                {parent.deleted ? '留言已刪除' : renderMentions(parent.content)}
-              </blockquote>
-            )}
-            <p>{c.deleted ? '此留言已刪除' : renderMentions(c.content)}</p>
-            {!c.deleted &&
-              c.attachments?.map((img) => (
-                <a key={img.id} href={'/api/v1/files/' + img.id + '/download'} download>
-                  <img
-                    className="af-comment-image"
-                    alt={img.filename}
-                    src={'/api/v1/files/' + img.id + '/preview'}
-                    loading="lazy"
-                  />
-                </a>
-              ))}
-            {!c.deleted && (
-              <div className="dc-actions">
-                <button onClick={() => start(c, 'reply')}>
-                  <Reply size={14} /> 回覆
-                </button>
-                {c.author_id === userId && (
-                  <button onClick={() => start(c, 'edit')}>
-                    <Pencil size={14} /> 編輯
-                  </button>
-                )}
-                {(c.author_id === userId || isOwner) && (
-                  <button
-                    className="dc-danger"
-                    onClick={() => {
-                      if (window.confirm('確定刪除這則留言？'))
-                        void save(
-                          '/comments/' + c.id,
-                          'DELETE',
-                          { version: c.version },
-                          '已刪除留言',
-                        );
-                    }}
-                  >
-                    刪除
-                  </button>
-                )}
-              </div>
-            )}
-          </article>
-        );
-      })}
+      <CommentList
+        comments={comments}
+        members={members}
+        userId={userId}
+        isOwner={isOwner}
+        save={save}
+        start={start}
+      />
     </>
   );
 }
-
-type Data = { polls: Poll[]; comments: Comment[]; days: Day[]; places: Place[] };
 
 // The polls tab needs places and days for voting and scheduling, while discussion needs comments.
 function DecisionsView({
@@ -999,59 +1035,41 @@ function DecisionsView({
   userId,
   isOwner,
   members,
+  plan,
   refresh,
   onChange,
   setError,
 }: Props) {
-  const [data, setData] = useState<Data | null>(null);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setLocalError] = useState('');
-  const inFlight = useRef(false);
   const source = '/trips/' + tripId;
-  useEffect(() => {
-    let active = true;
-    const load =
-      section === 'comments'
-        ? api<Comment[]>(source + '/comments').then((comments) => ({
-            comments,
-            polls: [],
-            places: [],
-            days: [],
-          }))
-        : Promise.all([
-            api<Poll[]>(source + '/polls'),
-            api<Day[]>(source + '/days'),
-            api<Place[]>(source + '/places'),
-          ]).then(([polls, days, places]) => ({ polls, days, places, comments: [] }));
-    load
-      .then((result) => {
-        if (active) {
-          setData(result);
-          setLocalError('');
-        }
-      })
-      .catch((e) => {
-        if (active) setLocalError(e instanceof Error ? e.message : '讀取資料失敗');
-      });
-    return () => {
-      active = false;
-    };
-  }, [source, section, refresh, revision]);
+  const [comments, editComments] = useTripList<Comment>(
+    source + '/comments',
+    refresh + revision,
+    section === 'comments',
+  );
+  const [polls, editPolls] = useTripList<Poll>(
+    source + '/polls',
+    refresh + revision,
+    section === 'polls',
+  );
+  const list = section === 'comments' ? comments : polls;
+  const error = list.error || (section === 'polls' ? plan.error : '');
+  const loaded = list.version >= 0 && (section === 'comments' || plan.loaded);
+  const inFlight = useRef(false);
   // Refresh after the nearest deadline and cap long waits at the browser timer limit.
   useEffect(() => {
-    const deadlines =
-      data?.polls.flatMap((p) => {
-        const r = p.rounds[0];
-        return !r.closed && r.deadline ? [new Date(r.deadline).getTime()] : [];
-      }) ?? [];
+    const deadlines = polls.rows.flatMap((p) => {
+      const r = p.rounds[0];
+      return !r.closed && r.deadline ? [new Date(r.deadline).getTime()] : [];
+    });
     if (!deadlines.length) return;
     const delay = Math.max(1000, Math.min(...deadlines) - Date.now() + 100);
     const timer = setTimeout(() => setRevision((n) => n + 1), Math.min(delay, 2147483647));
     return () => clearTimeout(timer);
-  }, [data]);
+  }, [polls.rows]);
   // Block duplicate submissions immediately, before React disables the form.
   const save: Save = async (url, method, body, message) => {
     if (inFlight.current) return false;
@@ -1059,9 +1077,19 @@ function DecisionsView({
     setBusy(true);
     setNotice('');
     try {
-      await api(url, method, body);
+      const saved = await api<Comment | Poll | { ok: true } | { item_id: string }>(
+        url,
+        method,
+        body,
+      );
+      if (saved && 'id' in saved) {
+        if ('rounds' in saved) editPolls((rows) => reconcile(rows, saved, true));
+        else editComments((rows) => reconcile(rows, saved));
+      }
       setNotice(message);
-      onChange();
+      onChange(
+        section === 'comments' ? 'comment' : url.endsWith('/adopt') ? 'poll.adopted' : 'poll',
+      );
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失敗，請重試。');
@@ -1076,7 +1104,15 @@ function DecisionsView({
     <section className="dc-root" aria-busy={busy}>
       {error && (
         <p role="alert" className="dc-alert">
-          {error} <button onClick={() => setRevision((n) => n + 1)}>重試</button>
+          {error}{' '}
+          <button
+            onClick={() => {
+              if (list.error) setRevision((n) => n + 1);
+              if (section === 'polls' && plan.error) plan.reload();
+            }}
+          >
+            重試
+          </button>
         </p>
       )}
       {notice && (
@@ -1085,13 +1121,13 @@ function DecisionsView({
           {notice}
         </p>
       )}
-      {!data && !error && <p role="status">載入中…</p>}
-      {data && (
+      {!loaded && !error && <p role="status">載入中…</p>}
+      {loaded && (
         <fieldset className="dc-layout" disabled={busy}>
           <legend className="dc-sr">{section === 'polls' ? '旅程投票' : '旅程討論'}</legend>
           {section === 'comments' ? (
             <Discussion
-              comments={data.comments}
+              comments={comments.rows}
               members={members}
               tripId={tripId}
               userId={userId}
@@ -1111,20 +1147,20 @@ function DecisionsView({
               {creating && (
                 <CreatePoll
                   tripId={tripId}
-                  places={data.places}
+                  places={plan.places}
                   save={save}
                   cancel={() => setCreating(false)}
                 />
               )}
-              {!data.polls.length && !creating && (
+              {!polls.rows.length && !creating && (
                 <div className="dc-empty">
                   <Vote size={32} />
                   <h3>還沒有投票</h3>
                   <p>發起景點或日期投票，邀旅伴一起決定。</p>
                 </div>
               )}
-              {data.polls.map((p) => (
-                <PollCard key={p.id} poll={p} userId={userId} days={data.days} save={save} />
+              {polls.rows.map((p) => (
+                <PollCard key={p.id} poll={p} userId={userId} days={plan.days} save={save} />
               ))}
             </>
           )}
@@ -1135,6 +1171,6 @@ function DecisionsView({
 }
 
 // Reset local drafts when the trip, account or section changes.
-export default function Decisions(props: Props) {
+export default memo(function Decisions(props: Props) {
   return <DecisionsView key={[props.tripId, props.userId, props.section].join('/')} {...props} />;
-}
+});

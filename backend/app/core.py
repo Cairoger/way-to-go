@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import create_engine, event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from .models import AuditLog, AuthIdentity, LoginSession, Membership, Trip, User, utcnow
 
@@ -82,7 +82,7 @@ def get_engine():
 
 
 def make_session() -> Session:
-    return sessionmaker(bind=get_engine(), expire_on_commit=False)()
+    return Session(bind=get_engine(), expire_on_commit=False)
 
 
 # Give each request a database session and close it when the request finishes.
@@ -103,13 +103,13 @@ def fail(status: int, code: str, message: str) -> NoReturn:
 
 
 # Reject expired or revoked sessions and optionally check access to a specific trip.
-def valid_session(
+def session_account(
     db: Session, token: str | None, *, trip_id: str | None = None
-) -> LoginSession | None:
+) -> tuple[LoginSession, User] | None:
     if not token or len(token) > 256:
         return None
     query = (
-        select(LoginSession, User.account_type)
+        select(LoginSession, User)
         .join(User)
         .where(
             LoginSession.token_hash == digest(token),
@@ -130,9 +130,9 @@ def valid_session(
     result = db.execute(query).first()
     if not result:
         return None
-    login, account_type = result
+    login, user = result
     # Disabling or renaming the local test account also invalidates its old sessions.
-    if account_type == "local_test":
+    if user.account_type == "local_test":
         config = local_test_config()
         if not config or not db.scalar(
             select(AuthIdentity.id).where(
@@ -142,16 +142,24 @@ def valid_session(
             )
         ):
             return None
-    return login
+    return login, user
+
+
+def valid_session(
+    db: Session, token: str | None, *, trip_id: str | None = None
+) -> LoginSession | None:
+    account = session_account(db, token, trip_id=trip_id)
+    return account[0] if account else None
 
 
 # Resolve the session cookie before a protected route uses the account.
 def current_user(request: Request, db: DB) -> User:
-    login = valid_session(db, request.cookies.get(COOKIE))
-    if not login:
+    account = session_account(db, request.cookies.get(COOKIE))
+    if not account:
         fail(401, "SESSION_REQUIRED", "登入階段已結束，請重新登入或使用邀請加入。")
+    login, user = account
     request.state.session_id = login.id
-    return db.get(User, login.user_id)
+    return user
 
 
 Actor = Annotated[User, Depends(current_user)]
@@ -173,17 +181,19 @@ def require_member(
     db: Session, trip_id: str, user_id: str, *, lock=False, allow_deleted=False
 ) -> Trip:
     query = select(Trip).where(Trip.id == trip_id)
-    if lock:
-        query = query.with_for_update().execution_options(populate_existing=True)
-    trip = db.scalar(query)
-    membership = db.scalar(
-        select(Membership.id).where(
-            Membership.trip_id == trip_id,
-            Membership.user_id == user_id,
-            Membership.left_at.is_(None),
-        )
+    membership = select(Membership.id).where(
+        Membership.trip_id == trip_id,
+        Membership.user_id == user_id,
+        Membership.left_at.is_(None),
     )
-    if not trip or not membership:
+    if lock:
+        # Writers must check membership after acquiring the trip lock.
+        trip = db.scalar(query.with_for_update().execution_options(populate_existing=True))
+        if not db.scalar(membership):
+            trip = None
+    else:
+        trip = db.scalar(query.where(membership.exists()))
+    if not trip:
         fail(403, "MEMBERSHIP_REQUIRED", "你沒有這個旅程的存取權限。")
     if trip.deleted_at:
         from .models import as_utc

@@ -1,6 +1,6 @@
 // Connect pre-trip tasks and reservations to the activities on the itinerary.
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   CalendarDays,
   CheckCheck,
@@ -18,7 +18,9 @@ import { Modal } from './ui/dialog';
 import Bookings, { type Booking } from './Reservations';
 import './preparation.css';
 
-import { ItemOptions, type DayRef, type PrepProps } from './preparationTypes';
+import { ItemOptions, useActivityNames, type DayRef, type PrepProps } from './preparationTypes';
+import { reconcile, useTripList } from './useTripList';
+import type { TripPlan } from './useTripPlan';
 type PlaceRef = { id: string; name: string };
 type Person = { user_id: string; nickname: string; state: State };
 type State = 'todo' | 'doing' | 'done';
@@ -214,7 +216,7 @@ function Tasks({
   days,
   places,
   ...props
-}: PrepProps & { rows: Task[]; days: DayRef[]; places: PlaceRef[] }) {
+}: PrepProps<Task | string> & { rows: Task[]; days: DayRef[]; places: PlaceRef[] }) {
   const { trip, userId, members, onChange, setError } = props;
   const [scope, setScope] = useState<Scope>('shared'),
     [editor, setEditor] = useState<Task | 'new' | null>(null),
@@ -222,11 +224,19 @@ function Tasks({
   const shown = rows.filter((t) => t.scope === scope);
   const complete = shown.filter((t) => t.state === 'done').length;
   const base = '/trips/' + trip.id + '/tasks';
-  async function act(path: string, method: string, data: unknown) {
+  const placeNames = useMemo(() => new Map(places.map((p) => [p.id, p.name])), [places]);
+  const activityNames = useActivityNames(days);
+  async function act(task: Task, state: string | null) {
     setBusy(true);
     try {
-      await api(path, method, data);
-      onChange();
+      const path = base + '/' + task.id;
+      const version = task.version;
+      if (state !== null) {
+        onChange(await api<Task>(path + '/progress', 'PUT', { state, version }));
+      } else {
+        await api(path, 'DELETE', { version });
+        onChange(task.id);
+      }
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -277,12 +287,8 @@ function Tasks({
           const mine = t.assignees.find((p) => p.user_id === userId);
           const edit = t.created_by === userId || (scope === 'shared' && trip.owner_id === userId);
           const link = [
-            t.place_id && (places.find((p) => p.id === t.place_id)?.name || '已移除的原始景點'),
-            ...days.flatMap((d) =>
-              d.items
-                .filter((i) => i.id === t.item_id)
-                .map((i) => 'Day ' + d.day_number + ' · ' + i.title),
-            ),
+            t.place_id && (placeNames.get(t.place_id) || '已移除的原始景點'),
+            t.item_id && activityNames.get(t.item_id),
           ]
             .filter(Boolean)
             .join(' / ');
@@ -348,12 +354,7 @@ function Tasks({
                         aria-label={t.title + ' 我的進度'}
                         value={mine.state}
                         disabled={busy}
-                        onChange={(e) =>
-                          void act(base + '/' + t.id + '/progress', 'PUT', {
-                            state: e.target.value,
-                            version: t.version,
-                          })
-                        }
+                        onChange={(e) => void act(t, e.target.value)}
                       >
                         {Object.entries(states).map(([k, v]) => (
                           <option key={k} value={k}>
@@ -369,8 +370,7 @@ function Tasks({
                       <button
                         disabled={busy}
                         onClick={() => {
-                          if (confirm('刪除「' + t.title + '」？'))
-                            void act(base + '/' + t.id, 'DELETE', { version: t.version });
+                          if (confirm('刪除「' + t.title + '」？')) void act(t, null);
                         }}
                       >
                         刪除
@@ -393,64 +393,78 @@ function Tasks({
           places={places}
           close={() => setEditor(null)}
           save={async (data) => {
-            await api(
+            const saved = await api<Task>(
               editor === 'new' ? base : base + '/' + editor.id,
               editor === 'new' ? 'POST' : 'PUT',
               data,
             );
-            onChange();
+            onChange(saved);
           }}
         />
       )}
     </section>
   );
 }
+
 // Load only the selected section and the activities or places it can link to.
-export default function Preparation(props: PrepProps & { section: 'tasks' | 'bookings' }) {
-  const { trip, section, refresh } = props;
-  const [data, setData] = useState<{
-      tasks: Task[];
-      bookings: Booking[];
-      days: DayRef[];
-      places: PlaceRef[];
-    } | null>(null),
-    [error, setError] = useState(''),
-    [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let current = true;
-    const base = '/trips/' + trip.id;
-    Promise.all([
-      section === 'tasks' ? api<Task[]>(base + '/tasks') : Promise.resolve([]),
-      section === 'bookings' ? api<Booking[]>(base + '/bookings') : Promise.resolve([]),
-      api<DayRef[]>(base + '/days'),
-      section === 'tasks' ? api<PlaceRef[]>(base + '/places') : Promise.resolve([]),
-    ])
-      .then(([tasks, bookings, days, places]) => {
-        if (current) {
-          setData({ tasks, bookings, days, places });
-          setError('');
-        }
-      })
-      .catch((e) => {
-        if (current) setError(errorText(e));
-      });
-    return () => {
-      current = false;
-    };
-  }, [trip.id, section, refresh, retry]);
+export default function Preparation({
+  plan,
+  ...props
+}: PrepProps & { section: 'tasks' | 'bookings'; plan: TripPlan }) {
+  const { trip, section, refresh, onChange } = props;
+  const [retry, setRetry] = useState(0);
+  const base = '/trips/' + trip.id;
+  const [tasks, editTasks] = useTripList<Task>(
+    base + '/tasks',
+    refresh + retry,
+    section === 'tasks',
+  );
+  const [bookings, editBookings] = useTripList<Booking>(
+    base + '/bookings',
+    refresh + retry,
+    section === 'bookings',
+  );
+  const list = section === 'tasks' ? tasks : bookings;
+  const error = list.error || plan.error;
+  const loaded = list.version >= 0 && plan.loaded;
   return (
     <>
       {error && (
         <p role="alert" className="error-inline">
-          {error} <button onClick={() => setRetry((n) => n + 1)}>重試</button>
+          {error}{' '}
+          <button
+            onClick={() => {
+              if (list.error) setRetry((n) => n + 1);
+              if (plan.error) plan.reload();
+            }}
+          >
+            重試
+          </button>
         </p>
       )}
-      {!data && !error && <p role="status">載入中…</p>}
-      {data &&
+      {!loaded && !error && <p role="status">載入中…</p>}
+      {loaded &&
         (section === 'tasks' ? (
-          <Tasks {...props} rows={data.tasks} days={data.days} places={data.places} />
+          <Tasks
+            {...props}
+            rows={tasks.rows}
+            days={plan.days}
+            places={plan.places}
+            onChange={(change) => {
+              editTasks((rows) => reconcile(rows, change));
+              onChange();
+            }}
+          />
         ) : (
-          <Bookings {...props} rows={data.bookings} days={data.days} />
+          <Bookings
+            {...props}
+            rows={bookings.rows}
+            days={plan.days}
+            onChange={(change) => {
+              editBookings((rows) => reconcile(rows, change));
+              onChange();
+            }}
+          />
         ))}
     </>
   );

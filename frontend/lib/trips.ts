@@ -74,7 +74,7 @@ export function matchingTrips(trips: Trip[], area: string, filter: string, query
     (t) =>
       (area === 'trash' ? !!t.deleted_at : !t.deleted_at && t.archived === (area === 'archive')) &&
       (filter === 'all' || t.status === filter) &&
-      [t.title, ...t.destinations].join(' ').toLocaleLowerCase().includes(needle),
+      (!needle || [t.title, ...t.destinations].join(' ').toLocaleLowerCase().includes(needle)),
   );
 }
 export const errorText = (error: unknown) =>

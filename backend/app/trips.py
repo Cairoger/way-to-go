@@ -104,40 +104,49 @@ class Guest(Accept):
     nickname: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
-# Identify the original creator even after ownership changes, then count members, places, and days.
-def summary(db: Session, trip: Trip):
+# Correlate the indexed lookups to the visible trips. Joining the three child tables
+# directly would multiply the counts, and loading them per card costs four round trips.
+def summary_query():
     first_actor = (
         select(AuditLog.actor_id)
         .where(
-            AuditLog.trip_id == trip.id,
+            AuditLog.trip_id == Trip.id,
             AuditLog.entity_type == "trip",
             AuditLog.action.in_(("create", "trip.copied", "owner_transfer")),
         )
         .order_by(AuditLog.created_at, AuditLog.id)
         .limit(1)
+        .correlate(Trip)
         .scalar_subquery()
     )
     founder = (
         select(Membership.user_id)
-        .where(Membership.trip_id == trip.id)
+        .where(Membership.trip_id == Trip.id)
         .order_by(Membership.joined_at, Membership.id)
         .limit(1)
+        .correlate(Trip)
         .scalar_subquery()
     )
-    creator = db.scalars(
-        select(User).where(User.id == func.coalesce(first_actor, founder, trip.owner_id))
-    ).one()
-    members = db.scalar(
-        select(func.count())
-        .select_from(Membership)
-        .where(Membership.trip_id == trip.id, Membership.left_at.is_(None))
-    )
-    places = db.scalar(
-        select(func.count())
-        .select_from(Candidate)
-        .where(Candidate.trip_id == trip.id, Candidate.removed_at.is_(None))
-    )
-    days = db.scalar(select(func.count()).select_from(TripDay).where(TripDay.trip_id == trip.id))
+
+    def count_for(model, *filters):
+        return (
+            select(func.count())
+            .where(model.trip_id == Trip.id, *filters)
+            .correlate(Trip)
+            .scalar_subquery()
+        )
+
+    return select(
+        Trip,
+        User.id,
+        User.nickname,
+        count_for(Membership, Membership.left_at.is_(None)),
+        count_for(Candidate, Candidate.removed_at.is_(None)),
+        count_for(TripDay),
+    ).join_from(Trip, User, User.id == func.coalesce(first_actor, founder, Trip.owner_id))
+
+
+def summary_fields(trip, creator_id, creator_name, members, places, days):
     fields = (
         "id",
         "owner_id",
@@ -154,14 +163,18 @@ def summary(db: Session, trip: Trip):
     )
     return {
         **{key: getattr(trip, key) for key in fields},
-        "created_at": as_utc(trip.created_at),
-        "deleted_at": as_utc(trip.deleted_at) if trip.deleted_at else None,
-        "created_by": creator.id,
-        "creator_name": creator.nickname,
+        "created_at": as_utc(trip.created_at).isoformat(),
+        "deleted_at": as_utc(trip.deleted_at).isoformat() if trip.deleted_at else None,
+        "created_by": creator_id,
+        "creator_name": creator_name,
         "member_count": members,
         "place_count": places,
         "day_count": days,
     }
+
+
+def summary(db: Session, trip: Trip):
+    return summary_fields(*db.execute(summary_query().where(Trip.id == trip.id)).one())
 
 
 # Add days to cover the requested length and dates without deleting existing plans.
@@ -182,11 +195,11 @@ def extend_days(db: Session, trip: Trip, requested: int | None):
 
 # Include deleted trips only for owners who still have time to restore them.
 @router.get("/trips")
-def list_trips(db: DB, user: Actor):
+def list_trips(db: DB, user: Actor) -> list[dict]:
     cutoff = trip_recovery_cutoff()
-    rows = db.scalars(
-        select(Trip)
-        .join(Membership)
+    rows = db.execute(
+        summary_query()
+        .join_from(Trip, Membership, Membership.trip_id == Trip.id)
         .where(
             Membership.user_id == user.id,
             Membership.left_at.is_(None),
@@ -196,8 +209,8 @@ def list_trips(db: DB, user: Actor):
             ),
         )
         .order_by(Trip.created_at.desc())
-    ).all()
-    return [summary(db, trip) for trip in rows]
+    )
+    return [summary_fields(*row) for row in rows]
 
 
 # Create the trip, owner membership, and initial days together.

@@ -1,8 +1,8 @@
 // Plot the trip’s places on a Leaflet map and keep navigation links available if tiles fail.
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type { Map as LeafletMap } from 'leaflet';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { LatLngBounds, Map as LeafletMap, Marker } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ExternalLink, Navigation } from 'lucide-react';
 import { CategoryIcon, categories, mapLink, type Place, type TripDay } from './plannerTypes';
@@ -16,34 +16,101 @@ const colors = {
   custom: '#74654b',
 };
 
+type Point = Place & { latitude: number; longitude: number };
+type Coordinate = [number, number];
+type Pin = { place: Point; marker: Marker };
+
+function located(place: Place): place is Point {
+  return place.latitude !== null && place.longitude !== null;
+}
+
+const PlaceList = memo(function PlaceList({
+  places,
+  locate,
+}: {
+  places: Place[];
+  locate(point: Coordinate): void;
+}) {
+  return (
+    <div className="wp-map-list">
+      {places.map((place) => (
+        <div key={place.id} className="wp-map-line">
+          <span className={`wp-symbol wp-${place.category}`}>
+            <CategoryIcon type={place.category} />
+          </span>
+          <div>
+            <strong>{place.name}</strong>
+            <small>
+              {place.address ||
+                [place.city, place.country].filter(Boolean).join(' · ') ||
+                categories[place.category]}
+            </small>
+          </div>
+          {located(place) && (
+            <button
+              type="button"
+              className="wp-text"
+              onClick={() => locate([place.latitude, place.longitude])}
+            >
+              定位
+            </button>
+          )}
+          <a
+            className="wp-text"
+            href={mapLink(place)}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`在 Google Maps 搜尋${place.name}`}
+          >
+            <ExternalLink size={16} />
+          </a>
+          <a
+            className="wp-text"
+            href={mapLink(place, true)}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`導航至${place.name}`}
+          >
+            <Navigation size={16} />
+          </a>
+        </div>
+      ))}
+    </div>
+  );
+});
+
 export default function PlannerMap({ places, days }: { places: Place[]; days: TripDay[] }) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
+  const fitted = useRef<LatLngBounds | null>(null);
+  const pins = useRef(new Map<string, Pin>());
+  const [leaflet, setLeaflet] = useState<typeof import('leaflet') | null>(null);
   const [tileError, setTileError] = useState(false);
   const [routeDay, setRouteDay] = useState('');
-  // Connect stops with coordinates in itinerary order using straight lines between pins.
-  const ordered =
-    days
-      .find((d) => d.id === routeDay)
-      ?.items.flatMap((item) => {
-        const place = places.find((p) => p.id === item.place_id);
-        return place?.latitude != null && place.longitude != null
-          ? [[place.latitude, place.longitude]]
-          : [];
-      }) || [];
-  const line = JSON.stringify(ordered);
-  const points = places.filter((p) => p.latitude !== null && p.longitude !== null);
-  // Rebuild the map only when its markers or the selected day’s line change.
-  const markers = JSON.stringify(
-    points.map((p) => [p.id, p.name, p.category, p.latitude, p.longitude]),
+  const locate = useCallback((point: Coordinate) => map.current?.setView(point, 15), []);
+  const points = useMemo(() => places.filter(located), [places]);
+  const coords = useMemo(
+    () => new Map(points.map((p) => [p.id, [p.latitude, p.longitude] as Coordinate])),
+    [points],
   );
+  const ordered = useMemo(() => {
+    const path: Coordinate[] = [];
+    const day = days.find((d) => d.id === routeDay);
+    for (const item of day?.items ?? []) {
+      const point = item.place_id && coords.get(item.place_id);
+      if (point) path.push(point);
+    }
+    return path;
+  }, [coords, days, routeDay]);
+
+  // Keep the tile layer and viewport alive while switching days and receiving edits.
   useEffect(() => {
     let cancelled = false;
-    setTileError(false);
+    const markers = pins.current;
     void import('leaflet')
       .then((L) => {
         if (cancelled || !host.current) return;
-        const instance = L.map(host.current, { scrollWheelZoom: false }).setView([23.7, 120.96], 7);
+        const instance = L.map(host.current, { scrollWheelZoom: false });
         map.current = instance;
         const tiles =
           process.env.NEXT_PUBLIC_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -54,38 +121,77 @@ export default function PlannerMap({ places, days }: { places: Place[]; days: Tr
         })
           .on('tileerror', () => !cancelled && setTileError(true))
           .addTo(instance);
-        const coords: [number, number][] = [];
-        const entries: [string, string, keyof typeof colors, number, number][] =
-          JSON.parse(markers);
-        for (const [, name, category, lat, lon] of entries) {
-          coords.push([lat, lon]);
-          // Use plain text so the browser treats markup in a place name as part of the name.
-          const label = document.createElement('span');
-          label.textContent = `${categories[category]} · ${name}`;
-          const icon = L.divIcon({
-            className: 'wp-pin-wrap',
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
-            html: `<span class="wp-pin" style="background:${colors[category]}">${categories[category].slice(0, 1)}</span>`,
-          });
-          L.marker([lat, lon], { icon, alt: name }).addTo(instance).bindPopup(label);
-        }
-        const route: [number, number][] = JSON.parse(line);
-        if (route.length > 1)
-          L.polyline(route, { color: '#316b53', weight: 3, dashArray: '6 8' }).addTo(instance);
-        // Zoom to the selected day when possible and otherwise show all mapped places.
-        if (route.length)
-          instance.fitBounds(L.latLngBounds(route), { padding: [38, 38], maxZoom: 15 });
-        else if (coords.length)
-          instance.fitBounds(L.latLngBounds(coords), { padding: [38, 38], maxZoom: 15 });
+        setLeaflet(L);
       })
       .catch(() => !cancelled && setTileError(true));
     return () => {
       cancelled = true;
+      markers.clear();
+      fitted.current = null;
       map.current?.remove();
       map.current = null;
     };
-  }, [markers, line]);
+  }, []);
+
+  useEffect(() => {
+    const instance = map.current;
+    if (!leaflet || !instance) return;
+    for (const [id, pin] of pins.current) {
+      if (!coords.has(id)) {
+        pin.marker.remove();
+        pins.current.delete(id);
+      }
+    }
+    for (const place of points) {
+      const { id, name, category, latitude, longitude } = place;
+      const old = pins.current.get(id);
+      if (old && old.place.category === category && old.place.name === name) {
+        if (old.place.latitude !== latitude || old.place.longitude !== longitude) {
+          old.marker.setLatLng([latitude, longitude]);
+          pins.current.set(id, { place, marker: old.marker });
+        }
+        continue;
+      }
+      old?.marker.remove();
+      const label = document.createElement('span');
+      label.textContent = `${categories[category]} · ${name}`;
+      const icon = leaflet.divIcon({
+        className: 'wp-pin-wrap',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        html: `<span class="wp-pin" style="background:${colors[category]}">${categories[category].slice(0, 1)}</span>`,
+      });
+      const marker = leaflet
+        .marker([latitude, longitude], { icon, alt: name })
+        .addTo(instance)
+        .bindPopup(label);
+      pins.current.set(id, { place, marker });
+    }
+  }, [leaflet, points, coords]);
+
+  // Only refit for changed coordinates. A lock or nickname update should not undo a pan.
+  useEffect(() => {
+    const instance = map.current;
+    if (!leaflet || !instance) return;
+    const bounds = leaflet.latLngBounds(ordered.length ? ordered : Array.from(coords.values()));
+    if (bounds.isValid()) {
+      if (fitted.current?.isValid() && bounds.equals(fitted.current)) return;
+      instance.fitBounds(bounds, { padding: [38, 38], maxZoom: 15 });
+    } else if (!fitted.current || fitted.current.isValid()) {
+      instance.setView([23.7, 120.96], 7);
+    }
+    fitted.current = bounds;
+  }, [leaflet, ordered, coords]);
+
+  useEffect(() => {
+    if (!leaflet || !map.current || ordered.length < 2) return;
+    const line = leaflet
+      .polyline(ordered, { color: '#316b53', weight: 3, dashArray: '6 8' })
+      .addTo(map.current);
+    return () => {
+      line.remove();
+    };
+  }, [leaflet, ordered]);
 
   return (
     <div className="wp-map-panel">
@@ -117,50 +223,7 @@ export default function PlannerMap({ places, days }: { places: Place[]; days: Tr
       {points.length < places.length && (
         <p className="wp-hint">{places.length - points.length} 個景點尚未填寫座標。</p>
       )}
-      <div className="wp-map-list">
-        {places.map((place) => (
-          <div key={place.id} className="wp-map-line">
-            <span className={`wp-symbol wp-${place.category}`}>
-              <CategoryIcon type={place.category} />
-            </span>
-            <div>
-              <strong>{place.name}</strong>
-              <small>
-                {place.address ||
-                  [place.city, place.country].filter(Boolean).join(' · ') ||
-                  categories[place.category]}
-              </small>
-            </div>
-            {place.latitude !== null && place.longitude !== null && (
-              <button
-                type="button"
-                className="wp-text"
-                onClick={() => map.current?.setView([place.latitude!, place.longitude!], 15)}
-              >
-                定位
-              </button>
-            )}
-            <a
-              className="wp-text"
-              href={mapLink(place)}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`在 Google Maps 搜尋${place.name}`}
-            >
-              <ExternalLink size={16} />
-            </a>
-            <a
-              className="wp-text"
-              href={mapLink(place, true)}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`導航至${place.name}`}
-            >
-              <Navigation size={16} />
-            </a>
-          </div>
-        ))}
-      </div>
+      <PlaceList places={places} locate={locate} />
       {!places.length && <p className="wp-hint">新增候選景點並填寫座標，即可在地圖上查看位置。</p>}
     </div>
   );

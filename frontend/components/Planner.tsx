@@ -4,7 +4,7 @@
 import { AttachmentButton } from './Attachments';
 import { useItineraryTouchDrag } from './itineraryTouchDrag';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownUp,
   CalendarDays,
@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import type { TripPlan } from './useTripPlan';
 import PlannerMap from './PlannerMap';
 import { DayWeather, PlannerTools } from './PlannerTools';
 import { ItemForm, PlaceForm, PlanningDialog } from './PlannerForms';
@@ -41,8 +42,8 @@ type Props = {
   userId: string;
   section: 'places' | 'map' | 'plan';
   refresh: number;
-  onChange(): void;
-  startDate: string | null;
+  plan: TripPlan;
+  onChange(event: string): void;
   currency: string;
   setError(message: string): void;
 };
@@ -228,52 +229,172 @@ function MoveForm({
   );
 }
 
-// Keep the selected day, open editor and temporary edit lock together in one workspace.
-function Workspace({ tripId, userId, section, refresh, onChange, currency, setError }: Props) {
-  const [days, setDays] = useState<TripDay[]>([]);
-  const [places, setPlaces] = useState<Place[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState('');
-  const [reload, setReload] = useState(0);
-  const [dayId, setDayId] = useState('');
+type PlaceActions = {
+  userId: string;
+  busy: boolean;
+  open(dialog: Dialog): void;
+  schedule(place: Place): void;
+  edit(place: Place, action: 'edit' | 'remove'): void;
+};
+
+const PlaceCard = memo(function PlaceCard({
+  place: p,
+  userId,
+  busy,
+  open,
+  schedule,
+  edit,
+}: PlaceActions & { place: Place }) {
+  return (
+    <article className="wp-place-card">
+      {p.photo_url && (
+        <img
+          className="wp-place-photo"
+          src={p.photo_url}
+          alt={p.name}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+        />
+      )}
+      <div className="wp-card-top">
+        <span className={`wp-symbol wp-${p.category}`}>
+          <CategoryIcon type={p.category} />
+        </span>
+        <span className="wp-badge">{statusNames[p.status]}</span>
+      </div>
+      <button className="wp-name" onClick={() => open({ type: 'detail', place: p })}>
+        {p.name}
+      </button>
+      <p className="wp-meta">
+        {[p.city, p.country].filter(Boolean).join(' · ') || p.address || categories[p.category]}
+      </p>
+      {p.tags.length > 0 && (
+        <div className="wp-tags">
+          {p.tags.map((tag, i) => (
+            <span key={i}>#{tag}</span>
+          ))}
+        </div>
+      )}
+      {p.editing_by && <small>{p.editing_by} 編輯中</small>}
+      <div className="wp-actions">
+        <button className="wp-text" onClick={() => schedule(p)}>
+          <ListPlus size={16} /> 排入行程
+        </button>
+        <a
+          href={mapLink(p, true)}
+          target="_blank"
+          rel="noreferrer"
+          className="wp-icon"
+          aria-label={`導航至${p.name}`}
+        >
+          <Navigation size={15} />
+        </a>
+        {p.editable_by === userId && (
+          <>
+            <button
+              className="wp-icon"
+              disabled={busy || !!p.editing_by}
+              aria-label={`編輯${p.name}`}
+              onClick={() => void edit(p, 'edit')}
+            >
+              <Pencil size={15} />
+            </button>
+            <button
+              className="wp-icon"
+              disabled={busy || !!p.editing_by}
+              aria-label={`將${p.name}移出候選`}
+              onClick={() => void edit(p, 'remove')}
+            >
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+});
+
+// Filter the precomputed labels without rebuilding unchanged cards or their icons.
+function PlaceGrid({ candidates, ...actions }: PlaceActions & { candidates: Place[] }) {
+  const [filter, setFilter] = useState('');
+  const index = useMemo(
+    () =>
+      candidates.map((place) => ({
+        place,
+        text: [place.name, place.city, ...place.tags].join(' ').toLowerCase(),
+      })),
+    [candidates],
+  );
+  // Paint the first rows before the rest of a long grid. Search always uses
+  // the full index, including cards that haven't mounted yet.
+  const initialCount = index.length > 48 ? 24 : index.length;
+  const count = useDeferredValue(index.length, initialCount);
+  const needle = filter.toLowerCase();
+  const visible = needle
+    ? index.filter(({ text }) => text.includes(needle))
+    : index.slice(0, count);
+  return (
+    <>
+      <label className="wp-filter">
+        <span>篩選景點</span>
+        <input
+          type="search"
+          placeholder="搜尋名稱、城市或標籤"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </label>
+      <div className="wp-place-grid" aria-busy={!needle && count < index.length}>
+        {visible.map(({ place }) => (
+          <PlaceCard key={place.id} place={place} {...actions} />
+        ))}
+      </div>
+      {!visible.length && <p>找不到符合條件的景點。</p>}
+    </>
+  );
+}
+
+// Keep editors and temporary locks scoped to the active section.
+function Workspace({
+  tripId,
+  userId,
+  section,
+  plan,
+  refresh,
+  onChange,
+  currency,
+  setError,
+}: Props) {
+  const { days, places, loaded, error: loadError, reload, dayId, setDayId } = plan;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState('');
   const [dragged, setDragged] = useState<PlanItem | null>(null);
   const startTouchDrag = useItineraryTouchDrag();
   const activeLease = useRef<string | null>(null);
   const mounted = useRef(true);
   const activeDay = days.find((d) => d.id === dayId) || days[0];
-  const candidates = places.filter((p) => p.candidate);
+  const candidates = useMemo(() => places.filter((p) => p.candidate), [places]);
+  const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
+  const deviceClock = useMemo(
+    () =>
+      new Intl.DateTimeFormat('zh-TW', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZoneName: 'short',
+      }),
+    [],
+  );
+  const deviceZone = deviceClock.resolvedOptions().timeZone;
   // Keep scheduled places on the map even after they leave the candidate list.
-  const referenced = new Set(days.flatMap((d) => d.items.map((i) => i.place_id)));
-  const editing =
-    places.some((p) => p.editing_by) || days.some((d) => d.items.some((i) => i.editing_by));
-  useEffect(() => {
-    // Check for expired locks in case a tab closed without releasing its lock.
-    if (!editing) return;
-    const timer = setInterval(() => setReload((n) => n + 1), 15000);
-    return () => clearInterval(timer);
-  }, [editing]);
-  useEffect(() => {
-    let alive = true;
-    Promise.all([api<TripDay[]>(`/trips/${tripId}/days`), api<Place[]>(`/trips/${tripId}/places`)])
-      .then(([d, p]) => {
-        if (alive) {
-          setDays(d);
-          setPlaces(p);
-          setLoaded(true);
-          setLoadError('');
-        }
-      })
-      .catch((error) => {
-        if (alive) setLoadError(error.message || '行程資料載入失敗。');
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tripId, refresh, reload]);
+  const mapped = useMemo(() => {
+    if (section !== 'map') return [];
+    const referenced = new Set(days.flatMap((d) => d.items.map((i) => i.place_id)));
+    return places.filter((p) => p.candidate || referenced.has(p.id));
+  }, [days, places, section]);
   const release = useCallback(() => {
     const id = activeLease.current;
     activeLease.current = null;
@@ -318,7 +439,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
     activeLease.current = lock.id;
     if (!mounted.current || lock.version !== target.version) {
       release();
-      setReload((n) => n + 1);
+      reload();
       throw new Error('資料已更新，請重新開啟。');
     }
     return lock;
@@ -350,8 +471,11 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       if (dialog?.type === 'day' && result?.id) setDayId(result.id);
       activeLease.current = null;
       setDialog(null);
-      setReload((n) => n + 1);
-      onChange();
+      if (dialog?.type === 'day') onChange('day.created');
+      else if (dialog?.type === 'place') onChange(dialog.place ? 'place.updated' : 'place.created');
+      else if (dialog?.type === 'remove' && 'candidate' in dialog.target)
+        onChange(dialog.original ? 'place.deleted' : 'candidate.removed');
+      else onChange('item');
     } catch (error) {
       const text = error instanceof Error ? error.message : '儲存失敗，請再試一次。';
       if (dialog) setFormError(text);
@@ -379,8 +503,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       });
       activeLease.current = null;
       setDayId(day.id);
-      setReload((n) => n + 1);
-      onChange();
+      onChange('item.moved');
     } catch (error) {
       release();
       setError(error instanceof Error ? error.message : '移動失敗，請再試一次。');
@@ -451,106 +574,25 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
       {loadError && (
         <p className="wp-notice" role="alert">
           {loadError}{' '}
-          <button className="wp-text" onClick={() => setReload((n) => n + 1)}>
+          <button className="wp-text" onClick={reload}>
             重試
           </button>
         </p>
       )}
       {!loaded && !loadError && <p role="status">載入旅程資料中…</p>}
-      {loaded && section === 'map' && (
-        <PlannerMap
-          days={days}
-          places={places.filter((p) => p.candidate || referenced.has(p.id))}
-        />
-      )}
+      {loaded && section === 'map' && <PlannerMap days={days} places={mapped} />}
       {loaded && section === 'places' && (
         <>
           {!!candidates.length && (
-            <label className="wp-filter">
-              <span>篩選景點</span>
-              <input
-                type="search"
-                placeholder="搜尋名稱、城市或標籤"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-              />
-            </label>
+            <PlaceGrid
+              candidates={candidates}
+              userId={userId}
+              busy={busy}
+              open={open}
+              schedule={schedule}
+              edit={edit}
+            />
           )}
-          <div className="wp-place-grid">
-            {candidates
-              .filter((p) =>
-                [p.name, p.city, ...p.tags].join(' ').toLowerCase().includes(filter.toLowerCase()),
-              )
-              .map((p) => (
-                <article className="wp-place-card" key={p.id}>
-                  {p.photo_url && (
-                    <img
-                      className="wp-place-photo"
-                      src={p.photo_url}
-                      alt={p.name}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                    />
-                  )}
-                  <div className="wp-card-top">
-                    <span className={`wp-symbol wp-${p.category}`}>
-                      <CategoryIcon type={p.category} />
-                    </span>
-                    <span className="wp-badge">{statusNames[p.status]}</span>
-                  </div>
-                  <button className="wp-name" onClick={() => open({ type: 'detail', place: p })}>
-                    {p.name}
-                  </button>
-                  <p className="wp-meta">
-                    {[p.city, p.country].filter(Boolean).join(' · ') ||
-                      p.address ||
-                      categories[p.category]}
-                  </p>
-                  {p.tags.length > 0 && (
-                    <div className="wp-tags">
-                      {p.tags.map((tag, i) => (
-                        <span key={i}>#{tag}</span>
-                      ))}
-                    </div>
-                  )}
-                  {p.editing_by && <small>{p.editing_by} 編輯中</small>}
-                  <div className="wp-actions">
-                    <button className="wp-text" onClick={() => schedule(p)}>
-                      <ListPlus size={16} /> 排入行程
-                    </button>
-                    <a
-                      href={mapLink(p, true)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="wp-icon"
-                      aria-label={`導航至${p.name}`}
-                    >
-                      <Navigation size={15} />
-                    </a>
-                    {p.editable_by === userId && (
-                      <>
-                        <button
-                          className="wp-icon"
-                          disabled={busy || !!p.editing_by}
-                          aria-label={`編輯${p.name}`}
-                          onClick={() => void edit(p, 'edit')}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="wp-icon"
-                          disabled={busy || !!p.editing_by}
-                          aria-label={`將${p.name}移出候選`}
-                          onClick={() => void edit(p, 'remove')}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </article>
-              ))}
-          </div>
           {!candidates.length && (
             <div className="wp-empty">
               <MapPin />
@@ -562,10 +604,6 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
               </button>
             </div>
           )}
-          {filter &&
-            !candidates.some((p) =>
-              [p.name, p.city, ...p.tags].join(' ').toLowerCase().includes(filter.toLowerCase()),
-            ) && <p>找不到符合條件的景點。</p>}
           {places.some((p) => !p.candidate) && (
             <details>
               <summary>已移出候選的景點</summary>
@@ -633,7 +671,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
                   <Plus size={15} /> 新增活動
                 </button>
               </div>
-              <DayWeather day={activeDay} places={places} />
+              <DayWeather key={activeDay.id} day={activeDay} places={byId} cache={plan.forecasts} />
               {!activeDay.items.length && (
                 <div className="wp-empty">
                   <CalendarDays />
@@ -643,7 +681,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
               )}
               <ol className="wp-timeline">
                 {activeDay.items.map((i) => {
-                  const place = places.find((p) => p.id === i.place_id);
+                  const place = i.place_id && byId.get(i.place_id);
                   const own = i.editable_by === userId;
                   return (
                     <li
@@ -695,20 +733,9 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
                         <h4>{i.title}</h4>
                         <AttachmentButton tripId={tripId} kind="item" targetId={i.id} />
                         {i.clock_note && <small>{i.clock_note}</small>}
-                        {i.start_instant &&
-                          i.local_timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
-                            <small>
-                              裝置時間 ·{' '}
-                              {new Date(i.start_instant).toLocaleString('zh-TW', {
-                                month: 'numeric',
-                                day: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                hourCycle: 'h23',
-                                timeZoneName: 'short',
-                              })}
-                            </small>
-                          )}
+                        {i.start_instant && i.local_timezone !== deviceZone && (
+                          <small>裝置時間 · {deviceClock.format(new Date(i.start_instant))}</small>
+                        )}
                         {place && (
                           <button
                             className="wp-text wp-address"
@@ -812,11 +839,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
                   name="timezone"
                   required
                   maxLength={64}
-                  defaultValue={
-                    activeDay?.timezone ||
-                    Intl.DateTimeFormat().resolvedOptions().timeZone ||
-                    'Asia/Taipei'
-                  }
+                  defaultValue={activeDay?.timezone || deviceZone || 'Asia/Taipei'}
                 />
               </label>
               <button className="btn btn-primary wp-save" disabled={busy}>
@@ -928,7 +951,7 @@ function Workspace({ tripId, userId, section, refresh, onChange, currency, setEr
   );
 }
 
-// Reset the editor and release its lock when switching trips or planner sections.
-export default function Planner(props: Props) {
-  return <Workspace key={`${props.tripId}-${props.section}`} {...props} />;
-}
+// Reset the editor and release its lock while retaining the trip's selected day.
+export default memo(function Planner(props: Props) {
+  return <Workspace key={props.section} {...props} />;
+});

@@ -1,6 +1,6 @@
 // The workspace connects the signed-in account, trip list and active trip to browser navigation.
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Drawer from '@radix-ui/react-dialog';
 import {
   Archive,
@@ -82,7 +82,7 @@ function StatusBadge({ trip }: { trip: Trip }) {
   );
 }
 // A card opens the trip unless it is in the trash, where the same button restores it.
-function TripCard({
+const TripCard = memo(function TripCard({
   trip,
   sample,
   restore,
@@ -91,14 +91,17 @@ function TripCard({
 }: {
   trip: Trip;
   sample: boolean;
-  restore: () => void;
-  open: () => void;
+  restore: (trip: Trip) => void;
+  open: (trip: Trip, sample: boolean) => void;
   list: boolean;
 }) {
   const people = sample ? samples.find((s) => s.trip.id === trip.id)?.travellers : undefined;
   return (
     <article className={'trip-card' + (list ? ' list-card' : '')}>
-      <button className="card-open" onClick={trip.deleted_at ? restore : open}>
+      <button
+        className="card-open"
+        onClick={() => (trip.deleted_at ? restore(trip) : open(trip, sample))}
+      >
         <div className="card-art">
           <img src={coverFor(trip)} alt="" loading="lazy" />
           <StatusBadge trip={trip} />
@@ -149,7 +152,7 @@ function TripCard({
       </button>
     </article>
   );
-}
+});
 export default function Workspace() {
   const [user, setUser] = useState<User | null>(),
     [trips, setTrips] = useState<Trip[]>([]),
@@ -334,15 +337,24 @@ export default function Workspace() {
   const showSamples = route.area === 'examples' || (!user && route.area === 'home');
   const records = showSamples ? exampleTrips : trips;
   const trip = (route.sample ? exampleTrips : trips).find((t) => t.id === route.trip);
-  const goTrip = (t: Trip, isSample: boolean) =>
-    navigate({ area: route.area, trip: t.id, sample: isSample });
+  const goTrip = useCallback(
+    (t: Trip, isSample: boolean) => navigate({ area: route.area, trip: t.id, sample: isSample }),
+    [navigate, route.area],
+  );
   const switchArea = (area: Area) => navigate({ area, trip: '', sample: false });
   const featured =
     (!showSamples && trips.find((t) => !t.deleted_at && !t.archived && t.status !== 'completed')) ||
     samples[1].trip;
   const featuredSample = exampleTrips.includes(featured);
-  const shape = matchingTrips(records, route.area, filter, query);
-  const total = matchingTrips(records, route.area, 'all', '').length;
+  const folder = useMemo(
+    () => matchingTrips(records, route.area, 'all', ''),
+    [records, route.area],
+  );
+  const total = folder.length;
+  const shape = useMemo(
+    () => (filter === 'all' && !query ? folder : matchingTrips(folder, route.area, filter, query)),
+    [folder, route.area, filter, query],
+  );
   const create = () => setDialog(canCreateTrip(user ?? null) ? 'create' : 'login-create');
   const openSavedTrip = (t: Trip) => {
     update(t);
@@ -369,15 +381,20 @@ export default function Workspace() {
   const quickTrips = (
     user ? trips.filter((t) => !t.archived && !t.deleted_at) : exampleTrips
   ).slice(0, 3);
-  async function restore(t: Trip) {
-    try {
-      const result = await api<Trip>('/trips/' + t.id + '/restore', 'POST', { version: t.version });
-      update(result);
-      setNotice('旅程已復原。');
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
+  const restore = useCallback(
+    async (t: Trip) => {
+      try {
+        const result = await api<Trip>('/trips/' + t.id + '/restore', 'POST', {
+          version: t.version,
+        });
+        update(result);
+        setNotice('旅程已復原。');
+      } catch (e) {
+        setError(errorText(e));
+      }
+    },
+    [update],
+  );
   const navigation = (
     <>
       <button className="brand" onClick={home}>
@@ -545,7 +562,7 @@ export default function Workspace() {
           )}
           {route.trip && trip ? (
             <TripDetail
-              key={trip.id + (route.section ?? '') + (route.comment ?? '')}
+              key={[user?.id, trip.id, route.section, route.comment].join('/')}
               initialSection={route.section}
               onCopy={(t) => {
                 openSavedTrip(t);
@@ -690,8 +707,8 @@ export default function Workspace() {
                         trip={t}
                         sample={showSamples}
                         list={view === 'list'}
-                        open={() => goTrip(t, showSamples)}
-                        restore={() => restore(t)}
+                        open={goTrip}
+                        restore={restore}
                       />
                     ))}
                   </div>
