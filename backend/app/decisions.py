@@ -13,7 +13,16 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from .core import audit, begin_sqlite_write, current_user, digest, fail, get_db, require_member
+from .core import (
+    audit,
+    begin_sqlite_write,
+    current_user,
+    digest,
+    fail,
+    get_db,
+    require_member,
+    require_owner,
+)
 from .decisions_models import (
     Ballot,
     BallotChoice,
@@ -27,6 +36,7 @@ from .file_access import bind_files, bound_files
 from .models import CreationKey, User, as_utc, uid, utcnow
 from .notices import deliver_mentions, queue_mentions
 from .planning_models import ItineraryItem
+from .poll_reminders import send_reminders
 from .realtime import hub
 
 router = APIRouter(tags=["投票與討論"])
@@ -42,6 +52,11 @@ Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 
 class Version(BaseModel):
     version: int = Field(ge=1)
+
+
+class Remind(Version):
+    model_config = ConfigDict(extra="forbid")
+    round_id: str = Field(min_length=1, max_length=36)
 
 
 class OptionInput(BaseModel):
@@ -108,11 +123,14 @@ def check_version(current: int, expected: int):
 
 
 # Check membership, editing rights when needed, and the poll version before changing a round.
-def poll_for_write(db: Session, poll_id: str, actor: User, body: Version, *, author=False):
+def poll_for_write(
+    db: Session, poll_id: str, actor: User, body: Version, *, author=False, owner=False
+):
     trip_id = db.scalar(select(Poll.trip_id).where(Poll.id == poll_id))
     if trip_id is None:
         fail(404, "poll_not_found", "找不到這個投票。")
-    require_member(db, trip_id, actor.id, lock=True)
+    authorize = require_owner if owner else require_member
+    authorize(db, trip_id, actor.id, lock=True)
     poll = db.get(Poll, poll_id)
     if not poll:
         fail(404, "poll_not_found", "找不到這個投票。")
@@ -430,9 +448,27 @@ async def add_option(poll_id: str, body: NewOption, db: Db, actor: Actor):
     return poll_view(db, poll, actor.id)
 
 
+# Only the trip owner may contact non-voters. Re-evaluate recipients under the
+# trip lock, without returning identities, publishing ballot details or changing versions.
+@router.post("/polls/{poll_id}/remind")
+def remind_nonvoters(poll_id: str, body: Remind, db: Db, actor: Actor, background: BackgroundTasks):
+    begin_sqlite_write(db)
+    poll, round_ = poll_for_write(db, poll_id, actor, body, owner=True)
+    if round_.id != body.round_id:
+        fail(409, "round_changed", "投票輪次已變更，請重新整理。")
+    require_open(round_)
+    recipients = send_reminders(db, poll, round_.id, actor.id)
+    for user_id in recipients:
+        background.add_task(
+            hub.publish_to, poll.trip_id, user_id, {"type": "notifications.changed"}
+        )
+    return {"sent_count": len(recipients)}
+
+
 # Validate the voting rules before replacing this member's ballot for the round.
 @router.put("/polls/{poll_id}/ballot")
-def cast_vote(poll_id: str, body: Vote, db: Db, actor: Actor):
+def cast_vote(poll_id: str, body: Vote, db: Db, actor: Actor, background: BackgroundTasks):
+    begin_sqlite_write(db)
     poll, round_ = poll_for_write(db, poll_id, actor, body)
     require_open(round_)
     options = {o.id for o in get_options(db, round_)}
@@ -477,6 +513,7 @@ def cast_vote(poll_id: str, body: Vote, db: Db, actor: Actor):
     db.add_all(choices)
     # Keep votes private by skipping shared notifications and poll version changes.
     db.commit()
+    background.add_task(hub.publish_to, poll.trip_id, actor.id, {"type": "notifications.changed"})
     return poll_view(db, poll, actor.id)
 
 

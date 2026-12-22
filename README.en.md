@@ -91,6 +91,8 @@ To see an example before signing in, select **翻開旅程手札** (Open trip jo
 | What you want to do | Where to go |
 | --- | --- |
 | Decide where and when to go | Save places under **候選景點** (Places), mark days you are free under **日期協調** (Availability), or let the group choose under **投票** (Polls). |
+| Check poll reminders | Select the bell to see polls that close within 24 hours and still need your vote. Select **前往投票** (Go to poll). The reminder disappears when you vote. You can opt out under **通知偏好** (Notification preferences). |
+| Remind companions to vote | Trip owners can check eligible counts under **通知中心 → 提醒管理** (Notification center → Manage reminders) or select **提醒未投票者** (Remind non-voters) on the poll and confirm. Each person can receive one manual in-app reminder per round per hour. |
 | Manage bookings, packing, and costs | Use **交通與住宿** (Transport and lodging) for bookings, **行前清單** (Checklist) for tasks, and **預算與分帳** (Budget and expenses) to record who paid and who shares the cost. |
 | Read the itinerary offline | On the trip page, expand **離線閱讀** (Offline reading) and select **儲存離線旅程** (Save offline trip). Update it there before you leave. Signing out clears that account’s offline copy. |
 

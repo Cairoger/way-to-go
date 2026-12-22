@@ -62,7 +62,7 @@ self.addEventListener('fetch', (e) => {
     );
   }
 });
-// Link to a specific mention only when the inbox has exactly one unread notification.
+// Only comment mentions can trigger browser push. Poll reminders stay in the app.
 async function showMention() {
   let noticeId;
   try {
@@ -73,7 +73,7 @@ async function showMention() {
     });
     if (response.ok) {
       const inbox = await response.json();
-      const unread = inbox.items.filter((item) => !item.read);
+      const unread = inbox.items.filter((item) => item.comment_id && !item.read);
       if (unread.length === 1) noticeId = unread[0].id;
     }
   } catch {

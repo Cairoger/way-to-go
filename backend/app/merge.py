@@ -13,7 +13,7 @@ from .file_models import FileLink, FilePermission, TripFile
 from .finance_models import Budget, FinanceLedger
 from .merge_models import GuestMerge
 from .models import CreationKey, LoginSession, Membership, Trip, User, as_utc, utcnow
-from .notice_models import Notice, NoticePreference
+from .notice_models import Notice, NoticePreference, PollReminder
 from .planning_models import EditLease, ItineraryItem, Place
 from .preparation_models import Booking, Task, TaskAssignee
 
@@ -281,9 +281,32 @@ def merge_guest(db, source: User, target: User):
             notice.user_id = account
         elif notice.read_at is None:
             other.read_at = None
+    # Preserve the newest send and acknowledgement for each round across identities.
+    reminders = db.scalars(
+        select(PollReminder).where(PollReminder.user_id.in_([guest, account]))
+    ).all()
+    existing = {r.round_id: r for r in reminders if r.user_id == account}
+    for reminder in reminders:
+        if reminder.user_id != guest:
+            continue
+        target_row = existing.get(reminder.round_id)
+        if not target_row:
+            reminder.user_id = account
+            continue
+        for field in ("sent_at", "read_at"):
+            times = (getattr(reminder, field), getattr(target_row, field))
+            setattr(target_row, field, max((as_utc(t) for t in times if t), default=None))
+        db.delete(reminder)
     settings = db.get(NoticePreference, guest)
     if settings and not db.get(NoticePreference, account):
-        db.add(NoticePreference(user_id=account, mentions=settings.mentions, push=False))
+        db.add(
+            NoticePreference(
+                user_id=account,
+                mentions=settings.mentions,
+                poll_reminders=settings.poll_reminders,
+                push=False,
+            )
+        )
     for key in db.scalars(select(CreationKey).where(CreationKey.user_id == guest)).all():
         other = db.scalar(
             select(CreationKey.id).where(
