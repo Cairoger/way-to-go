@@ -6,7 +6,7 @@ test.skip(!process.env.E2E_ORIGIN, '需要指定已設定 Google 登入的測試
 test.use({ serviceWorkers: 'block' });
 
 for (const entry of ['建立旅程', '側欄']) {
-  test(`從${entry}取消 Google 登入後回到原頁且可以重試`, async ({ page }, info) => {
+  test(`從${entry}取消 Google 登入後回到原頁且可以重試`, async ({ page, browserName }, info) => {
     await page.goto('/?view=examples#main');
     const origin = new URL(page.url()).origin;
     const source = origin + '/?view=examples#main';
@@ -26,7 +26,16 @@ for (const entry of ['建立旅程', '側欄']) {
       expect(state).toBeTruthy();
       callback.searchParams.set('state', state!);
       callback.searchParams.set('error', 'access_denied');
-      await route.fulfill({ status: 302, headers: { location: callback.href }, body: '' });
+      // WebKit rejects synthetic 3xx responses. Navigate from the consent page
+      // to the same denial URL and still verify the real callback's 303 below.
+      if (browserName === 'webkit') {
+        await route.fulfill({
+          contentType: 'text/html',
+          body: `<script>location.replace(${JSON.stringify(callback.href)})</script>`,
+        });
+      } else {
+        await route.fulfill({ status: 302, headers: { location: callback.href }, body: '' });
+      }
     });
 
     await open.click();
