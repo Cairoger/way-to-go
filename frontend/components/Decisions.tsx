@@ -520,8 +520,9 @@ function PollCard({
           旅伴新增了選項，請重新檢視並儲存你的選票。
         </p>
       )}
+      {/* The owner's ballot and reminder are siblings whose versions can coincide. */}
       {!round.closed && (
-        <form key={round.id + '-' + round.ballot_version} onSubmit={submitVote}>
+        <form key={'ballot-' + round.id + '-' + round.ballot_version} onSubmit={submitVote}>
           {round.mode === 'ranked' ? (
             <RankedChoices round={round} />
           ) : round.mode === 'rating' ? (
@@ -641,7 +642,7 @@ function PollCard({
         ))}
       {isOwner && !round.closed && (
         <RemindVoters
-          key={round.id + '-' + version}
+          key={'reminder-' + round.id + '-' + version}
           pollId={poll.id}
           roundId={round.id}
           version={version}

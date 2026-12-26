@@ -190,12 +190,39 @@ test('擁有者建立旅程並邀請四人，五人並行投票後同步看到�
   ];
   await voteTogether(poll, votes);
   expectStoredVotes(poll, votes);
+
+  const ownerCard = card(owner.page, poll);
+  await test.step('同一輪重新渲染後，五人各自只有一份選票且保留原選項', async () => {
+    // Force a render without changing either version. The owner's first ballot
+    // and the reminder control both have version 1, but must remain separate.
+    await button(ownerCard, '編輯規則').click();
+    const title = ownerCard.getByLabel('投票主題');
+    await expect(title).toHaveValue(poll.rounds[0].title);
+    await button(ownerCard, '取消').click();
+    await expect(title).toHaveCount(0);
+    await expect(button(ownerCard, '提醒未投票者')).toHaveCount(1);
+    await Promise.all(
+      votes.map(async ([{ page }, index]) => {
+        const panel = card(page, poll);
+        await expect(panel).toHaveCount(1);
+        await expect(button(panel, '更新選票')).toHaveCount(1);
+        await expect(button(panel, '送出選票')).toHaveCount(0);
+        await expect(panel.getByRole('radio')).toHaveCount(2);
+        await expect(
+          panel.getByLabel(poll.rounds[0].options[index].text, { exact: true }),
+        ).toBeChecked();
+      }),
+    );
+  });
+
   owner.page.once('dialog', (dialog) => dialog.accept());
-  await button(card(owner.page, poll), '結束本輪').click();
+  await button(ownerCard, '結束本輪').click();
   await Promise.all(
     group.members.map(async ({ page }) => {
       const result = card(page, poll);
       await expect(result.getByText('成員選票（5）')).toBeVisible();
+      await expect(button(result, '更新選票')).toHaveCount(0);
+      await expect(result.getByRole('radio')).toHaveCount(0);
       await expect(result.getByRole('progressbar', { name: '海邊 得票' })).toHaveAttribute(
         'value',
         '3',
@@ -322,15 +349,30 @@ test('確認送出時排除剛投票的旅伴，斷線者重連補收一次提�
   await voteTogether(poll, [[a, 0]]);
   expectStoredVotes(poll, [[a, 0]]);
 
+  // WebKit can reconnect a socket while HTTP is still offline. Hold only D's
+  // new handshake until both transports can reach the real server again.
+  let reconnect!: () => void;
+  const online = new Promise<void>((resolve) => {
+    reconnect = resolve;
+  });
+  await d.page.routeWebSocket('**/ws/trips/' + group.trip, async (socket) => {
+    await online;
+    socket.connectToServer();
+  });
   await d.page.context().setOffline(true);
-  await d.page.evaluate(() => window.closeTripSocket());
-  await expect(d.page.getByText(/重新連線中/)).toBeVisible();
-  await expectOnline([owner.page, a.page, b.page, c.page]);
-  await confirmSend(row, poll, 3);
-  await expect(bell(b.page)).toHaveAccessibleName('通知中心，1 則未讀');
-  await expect(bell(c.page)).toHaveAccessibleName('通知中心，1 則未讀');
-  await expect(bell(d.page)).toHaveAccessibleName('通知中心');
-  await d.page.context().setOffline(false);
+  try {
+    await d.page.evaluate(() => window.closeTripSocket());
+    await expect(d.page.getByText(/重新連線中/)).toBeVisible();
+    await expectOnline([owner.page, a.page, b.page, c.page]);
+    await confirmSend(row, poll, 3);
+    await expect(bell(b.page)).toHaveAccessibleName('通知中心，1 則未讀');
+    await expect(bell(c.page)).toHaveAccessibleName('通知中心，1 則未讀');
+    await expect(bell(d.page)).toHaveAccessibleName('通知中心');
+    await expect(d.page.getByText(/重新連線中/)).toBeVisible();
+  } finally {
+    await d.page.context().setOffline(false);
+    reconnect();
+  }
   await expectOnline(group.members.map((m) => m.page));
   await expect(bell(d.page)).toHaveAccessibleName('通知中心，1 則未讀');
   await bell(d.page).click();
