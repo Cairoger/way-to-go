@@ -24,6 +24,7 @@ import { uploadFiles, type FileInfo } from './Attachments';
 import type { Place } from './plannerTypes';
 import type { TripPlan } from './useTripPlan';
 import { reconcile, useTripList } from './useTripList';
+import { RemindVoters } from './RemindVoters';
 import './decisions.css';
 
 type Option = { id: string; text: string; place_id: string | null };
@@ -439,11 +440,15 @@ function RankedChoices({ round }: { round: Round }) {
 function PollCard({
   poll,
   userId,
+  isOwner,
+  onRefresh,
   days,
   save,
 }: {
   poll: Poll;
   userId: string;
+  isOwner: boolean;
+  onRefresh: () => void;
   days: Day[];
   save: Save;
 }) {
@@ -495,7 +500,7 @@ function PollCard({
       setEditing(null);
   }
   return (
-    <article className="dc-panel dc-card">
+    <article className="dc-panel dc-card" id={'poll-' + poll.id} tabIndex={-1}>
       <div className="dc-card-top">
         <span className={'dc-status ' + (round.closed ? 'dc-closed' : '')}>
           {round.closed ? '已結束' : '投票中'}
@@ -515,8 +520,9 @@ function PollCard({
           旅伴新增了選項，請重新檢視並儲存你的選票。
         </p>
       )}
+      {/* The owner's ballot and reminder are siblings whose versions can coincide. */}
       {!round.closed && (
-        <form key={round.id + '-' + round.ballot_version} onSubmit={submitVote}>
+        <form key={'ballot-' + round.id + '-' + round.ballot_version} onSubmit={submitVote}>
           {round.mode === 'ranked' ? (
             <RankedChoices round={round} />
           ) : round.mode === 'rating' ? (
@@ -634,6 +640,15 @@ function PollCard({
         ) : (
           <p className="dc-note">先在每日行程新增一天，即可採用勝出選項。</p>
         ))}
+      {isOwner && !round.closed && (
+        <RemindVoters
+          key={'reminder-' + round.id + '-' + version}
+          pollId={poll.id}
+          roundId={round.id}
+          version={version}
+          onRefresh={onRefresh}
+        />
+      )}
       {author && (
         <div className="dc-controls dc-actions">
           {!round.closed && (
@@ -1059,6 +1074,17 @@ function DecisionsView({
   const error = list.error || (section === 'polls' ? plan.error : '');
   const loaded = list.version >= 0 && (section === 'comments' || plan.loaded);
   const inFlight = useRef(false);
+  // Focus the linked poll once, after both the itinerary and poll list have mounted.
+  useEffect(() => {
+    if (!loaded || section !== 'polls' || !/^#poll-[a-f0-9-]{36}$/i.test(location.hash)) return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loaded, section]);
   // Refresh after the nearest deadline and cap long waits at the browser timer limit.
   useEffect(() => {
     const deadlines = polls.rows.flatMap((p) => {
@@ -1067,7 +1093,13 @@ function DecisionsView({
     });
     if (!deadlines.length) return;
     const delay = Math.max(1000, Math.min(...deadlines) - Date.now() + 100);
-    const timer = setTimeout(() => setRevision((n) => n + 1), Math.min(delay, 2147483647));
+    const timer = setTimeout(
+      () => {
+        setRevision((n) => n + 1);
+        window.dispatchEvent(new Event('waytogo-notices'));
+      },
+      Math.min(delay, 2147483647),
+    );
     return () => clearTimeout(timer);
   }, [polls.rows]);
   // Block duplicate submissions immediately, before React disables the form.
@@ -1160,7 +1192,15 @@ function DecisionsView({
                 </div>
               )}
               {polls.rows.map((p) => (
-                <PollCard key={p.id} poll={p} userId={userId} days={plan.days} save={save} />
+                <PollCard
+                  key={p.id}
+                  poll={p}
+                  userId={userId}
+                  isOwner={isOwner}
+                  days={plan.days}
+                  save={save}
+                  onRefresh={() => setRevision((n) => n + 1)}
+                />
               ))}
             </>
           )}

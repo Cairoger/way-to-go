@@ -1,8 +1,8 @@
-# These tables store mentions, account preferences, and browser push subscriptions.
+# Store mentions, in-app poll reminders, account preferences and browser push subscriptions.
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base, uid, utcnow
@@ -21,11 +21,26 @@ class Notice(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-# Members receive mentions by default and choose whether to enable browser alerts.
+# Automatic reminders are derived from the current deadline. Only a manual send
+# or a read needs to persist state. A new round starts with a clean inbox.
+class PollReminder(Base):
+    __tablename__ = "poll_reminders"
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    round_id: Mapped[str] = mapped_column(
+        ForeignKey("poll_rounds.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# Members receive in-app notices by default. Browser push applies to mentions only.
 class NoticePreference(Base):
     __tablename__ = "notification_preferences"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     mentions: Mapped[bool] = mapped_column(Boolean, default=True)
+    poll_reminders: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     push: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(default=1)
 

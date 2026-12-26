@@ -1,4 +1,4 @@
-# Comment mentions appear in a member's inbox and can also trigger browser notifications.
+# The inbox combines comments and polls. Only mentions can trigger browser push.
 
 import asyncio
 import base64
@@ -18,9 +18,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
+from . import poll_reminders
 from .core import DB, Actor, check_version, digest, fail, make_session, public_origin
 from .decisions_models import Comment
-from .models import LoginSession, Membership, Trip, User, uid, utcnow
+from .models import LoginSession, Membership, Trip, User, as_utc, uid, utcnow
 from .notice_models import Notice, NoticePreference, PushDevice
 from .realtime import hub
 
@@ -234,40 +235,51 @@ def preference(db, user_id):
     config = vapid()
     return {
         "mentions": row.mentions if row else True,
+        "poll_reminders": row.poll_reminders if row else True,
         "push": row.push if row else False,
         "version": row.version if row else 0,
         "public_key": config[1] if config else None,
     }
 
 
-# List visible mentions alongside account preferences and this session's device status.
+# Combine actionable reminders with mention history in one chronological feed.
 @router.get("/notifications")
 def inbox(request: Request, db: DB, user: Actor):
+    prefs = preference(db, user.id)
+    items = [
+        {
+            "kind": "mention",
+            "id": n.id,
+            "comment_id": n.comment_id,
+            "trip_id": n.trip_id,
+            "trip": title,
+            "actor": name,
+            "read": n.read_at is not None,
+            "created_at": as_utc(n.created_at).isoformat(),
+        }
+        for n, title, name in db.execute(visible_notices(user.id))
+    ]
+    if prefs["poll_reminders"]:
+        items.extend(poll_reminders.inbox_reminders(db, user.id))
+    items.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
     return {
         "device_registered": db.scalar(
             select(PushDevice.id).where(PushDevice.session_id == request.state.session_id).limit(1)
         )
         is not None,
-        "preferences": preference(db, user.id),
-        "items": [
-            {
-                "id": n.id,
-                "comment_id": n.comment_id,
-                "trip_id": n.trip_id,
-                "trip": title,
-                "actor": name,
-                "read": n.read_at is not None,
-                "created_at": n.created_at,
-            }
-            for n, title, name in db.execute(
-                visible_notices(user.id).order_by(Notice.created_at.desc())
-            )
-        ],
+        "preferences": prefs,
+        "items": items,
     }
+
+
+@router.get("/notifications/managed-polls")
+def list_managed_polls(db: DB, user: Actor) -> list[dict]:
+    return poll_reminders.managed_polls(db, user.id)
 
 
 class Preferences(BaseModel):
     mentions: bool
+    poll_reminders: bool | None = None
     push: bool
     version: int = Field(ge=0)
 
@@ -282,6 +294,8 @@ def save_preferences(body: Preferences, db: DB, user: Actor):
         db.add(row)
     check_version(row, body.version)
     row.mentions, row.push = body.mentions, body.push
+    if body.poll_reminders is not None:
+        row.poll_reminders = body.poll_reminders
     row.version += 1
     db.commit()
     return preference(db, user.id)
@@ -290,6 +304,10 @@ def save_preferences(body: Preferences, db: DB, user: Actor):
 # Keep the first read time even if the browser repeats the request.
 @router.post("/notifications/{notice_id}/read", status_code=204)
 def mark_read(notice_id: str, db: DB, user: Actor):
+    if notice_id.startswith(poll_reminders.PREFIX):
+        return poll_reminders.read_reminder(
+            db, user.id, notice_id.removeprefix(poll_reminders.PREFIX)
+        )
     result = db.execute(visible_notices(user.id).where(Notice.id == notice_id)).first()
     if not result:
         fail(404, "NOTICE_MISSING", "找不到這則通知。")

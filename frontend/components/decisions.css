@@ -53,6 +53,11 @@
   border-radius: 16px;
   min-width: 0;
 }
+.dc-card:target {
+  scroll-margin-top: 96px;
+  outline: 2px solid var(--dc-primary);
+  outline-offset: 3px;
+}
 .dc-card,
 .dc-form,
 .dc-root label:not(.dc-choice) {

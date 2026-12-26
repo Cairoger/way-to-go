@@ -14,3 +14,9 @@
 | DB-ACCOMMODATION-GUESTS | `bookings.stay.guests[]` 保存住宿成員 ID；變更住客時檢查旅程成員資格。 |
 
 [投票輪次測試](../backend/tests/test_decisions.py)及[任務與訂位測試](../backend/tests/test_preparations.py)涵蓋讀寫、排序與權限。[CI](../.github/workflows/ci.yml)會將資料庫升到目前的 migration head，並與 ORM 模型比對。
+
+## 投票提醒
+
+[遷移 0011](../backend/migrations/versions/0011_poll_reminders.py) 在 `notification_preferences` 加入預設開啟的 `poll_reminders`。新表 `poll_reminders` 以 `(user_id, round_id)` 為主鍵，僅在手動提醒或成員標為已讀時保存狀態。刪除輪次會連同狀態清除。
+
+讀取通知時，系統按目前輪次、成員資格、選票及截止時間產生提醒，無須排程。手動提醒以 `sent_at` 計算一小時的重送間隔。進入截止前 24 小時或再次收到手動提醒時，若最新提醒時間晚於 `read_at`，同一張卡片會再顯示未讀。詳見[投票提醒測試](../backend/tests/test_poll_reminders.py)。

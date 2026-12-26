@@ -34,6 +34,7 @@ def test_v1_operations_are_available_to_clients(client):
         "/edit-leases/{lease_id}": {"delete"},
         "/trips/{trip_id}/polls": {"get", "post"},
         "/polls/{poll_id}/ballot": {"put"},
+        "/polls/{poll_id}/remind": {"post"},
         "/polls/{poll_id}/close": {"post"},
         "/polls/{poll_id}/reopen": {"post"},
         "/polls/{poll_id}/adopt": {"post"},
@@ -44,6 +45,7 @@ def test_v1_operations_are_available_to_clients(client):
         "/trips/{trip_id}/bookings": {"get", "post"},
         "/trips/{trip_id}/files": {"get", "post"},
         "/notifications": {"get"},
+        "/notifications/managed-polls": {"get"},
     }
     # Allow new operations as long as every required method is still available.
     for path, methods in required.items():
@@ -86,7 +88,8 @@ def test_storage_supports_the_required_fields():
         "file_permissions": "file_id user_id",
         "file_links": "file_id kind target_id",
         "notifications": "user_id trip_id",
-        "notification_preferences": "user_id mentions push",
+        "notification_preferences": "user_id mentions poll_reminders push",
+        "poll_reminders": "user_id round_id sent_at read_at",
         "push_subscriptions": "session_id endpoint",
         "entity_revisions": "trip_id resource_id version snapshot",
     }
@@ -109,6 +112,7 @@ def test_planning_and_voting_references():
         "poll_rounds": {"poll_id": "polls"},
         "poll_options": {"round_id": "poll_rounds"},
         "ballots": {"round_id": "poll_rounds"},
+        "poll_reminders": {"user_id": "users", "round_id": "poll_rounds"},
     }
     for table, links in required.items():
         actual = {

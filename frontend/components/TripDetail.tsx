@@ -78,7 +78,7 @@ type Props = {
   setError: (s: string) => void;
   onExit: () => void;
   onCopy: (t: Trip) => void;
-  initialSection?: 'comments';
+  initialSection?: 'comments' | 'polls';
 };
 export default function TripDetail({
   trip,
@@ -109,7 +109,10 @@ export default function TripDetail({
     if (refreshTimer.current !== undefined) return;
     refreshTimer.current = setTimeout(() => {
       refreshTimer.current = undefined;
-      refresh([...pending.current]);
+      const events = [...pending.current];
+      refresh(events);
+      if (events.some((type) => /^(poll(?:\.|$)|members$|trip$|resync$)/.test(type)))
+        window.dispatchEvent(new Event('waytogo-notices'));
       pending.current.clear();
     }, 20);
   }, []);
@@ -194,6 +197,7 @@ export default function TripDetail({
         // Stop retrying when access ends and increase the delay after other disconnects.
         if ([4401, 4403, 4404, 1008].includes(e.code)) {
           forgetOfflineTrip(trip.id);
+          window.dispatchEvent(new Event('waytogo-notices'));
           setError('此旅程的存取權已結束。');
           onExit();
           return;
@@ -371,7 +375,7 @@ export default function TripDetail({
               />
             )}
             {!ready && (section === 'comments' || section === 'polls') && (
-              <p role="status">讀取討論中…</p>
+              <p role="status">{section === 'polls' ? '讀取投票中…' : '讀取討論中…'}</p>
             )}
             {ready && (section === 'polls' || section === 'comments') && (
               <Decisions

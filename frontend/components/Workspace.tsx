@@ -55,21 +55,29 @@ import { Button } from './ui/button';
 import { Modal } from './ui/dialog';
 
 type Area = 'home' | 'archive' | 'trash' | 'examples';
-type Route = { area: Area; trip: string; sample: boolean; section?: 'comments'; comment?: string };
+type Route = {
+  area: Area;
+  trip: string;
+  sample: boolean;
+  section?: 'comments' | 'polls';
+  target?: string;
+  visit?: number;
+};
 type Dialog = 'login' | 'login-create' | 'join' | 'create' | 'settings' | 'help' | 'account' | null;
 const mobileSidebarQuery = '(max-width: 880px)';
 const initialRoute: Route = { area: 'home', trip: '', sample: false };
 const areas = { home: '旅程總覽', archive: '已封存', trash: '回收區', examples: '示範旅程' };
-// Read links to saved trips, examples and individual comments from the URL.
+// Read links to saved trips, examples, comments and individual polls from the URL.
 const readRoute = (): Route => {
   const p = new URLSearchParams(location.search);
   const view = p.get('view') || 'home';
+  const section = p.get('section');
   return {
     area: Object.hasOwn(areas, view) ? (view as Area) : 'home',
     trip: p.get('example') || p.get('trip') || '',
     sample: p.has('example'),
-    section: p.get('section') === 'comments' ? 'comments' : undefined,
-    comment: location.hash.match(/^#comment-([a-f0-9-]{36})$/i)?.[1],
+    section: section === 'comments' || section === 'polls' ? section : undefined,
+    target: location.hash.match(/^#(?:comment|poll)-([a-f0-9-]{36})$/i)?.[1],
   };
 };
 const exampleTrips = samples.map((s) => s.trip);
@@ -170,6 +178,7 @@ export default function Workspace() {
     [searchOpen, setSearchOpen] = useState(false);
   const [date, setDate] = useState('');
   const reloadId = useRef(0);
+  const noticeVisit = useRef(0);
   const tripsOwner = useRef<string | null>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const desktopSidebar = useRef<HTMLElement>(null);
@@ -237,11 +246,8 @@ export default function Workspace() {
     if (r.area !== 'home') p.set('view', r.area);
     if (r.trip) p.set(r.sample ? 'example' : 'trip', r.trip);
     if (r.trip && r.section) p.set('section', r.section);
-    history.pushState(
-      null,
-      '',
-      location.pathname + (p.size ? '?' + p : '') + (r.comment ? '#comment-' + r.comment : ''),
-    );
+    const hash = r.target ? (r.section === 'polls' ? '#poll-' : '#comment-') + r.target : '';
+    history.pushState(null, '', location.pathname + (p.size ? '?' + p : '') + hash);
     setRoute(r);
     setQuery('');
     setFilter('all');
@@ -531,9 +537,18 @@ export default function Workspace() {
             {user && (
               <NoticeCenter
                 key={user.id}
-                openTrip={(id, comment) =>
-                  navigate({ area: 'home', trip: id, sample: false, section: 'comments', comment })
-                }
+                canManage={trips.some((t) => t.owner_id === user.id && !t.deleted_at)}
+                openTrip={(id, section, target) => {
+                  if (!trips.some((t) => t.id === id)) void reload();
+                  navigate({
+                    area: 'home',
+                    trip: id,
+                    sample: false,
+                    section,
+                    target,
+                    visit: ++noticeVisit.current,
+                  });
+                }}
               />
             )}
             <span className="today">
@@ -562,7 +577,7 @@ export default function Workspace() {
           )}
           {route.trip && trip ? (
             <TripDetail
-              key={[user?.id, trip.id, route.section, route.comment].join('/')}
+              key={[user?.id, trip.id, route.section, route.target, route.visit].join('/')}
               initialSection={route.section}
               onCopy={(t) => {
                 openSavedTrip(t);

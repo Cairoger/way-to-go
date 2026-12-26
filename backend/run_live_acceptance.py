@@ -274,7 +274,9 @@ def main():
                 "test",
                 *(args.tests or ["tests/live-preparations.spec.ts", "tests/live-finance.spec.ts"]),
                 "--browser=" + args.browser,
-                "--reporter=line",
+                "--reporter=line,junit"
+                if os.getenv("PLAYWRIGHT_JUNIT_OUTPUT_FILE")
+                else "--reporter=line",
                 "--trace=off",
                 "--output=" + str(root / "results"),
             ],
@@ -287,6 +289,8 @@ def main():
                 "E2E_LOCAL_USERNAME": login,
                 "E2E_LOCAL_PASSWORD": password,
                 "E2E_DISPOSABLE": "1",
+                # The read-only Playwright probe must use this run's private schema.
+                "E2E_POLL_DB": env["DATABASE_URL"] if os.getenv("E2E_POSTGRES_TEST_URL") else "",
                 "E2E_BROWSER": args.browser,
                 "E2E_PUSH_PROBE": "1" if args.push else "0",
             },
