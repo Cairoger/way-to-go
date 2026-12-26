@@ -2,12 +2,7 @@
 
 import { expect, test, type APIResponse, type BrowserContext } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-
-declare global {
-  interface Window {
-    closeTripSocket(): void;
-  }
-}
+import { enableTripDisconnect, expectOnline } from './live-trip';
 
 const headers = { 'X-Requested-With': 'WayToGo' };
 async function json(response: APIResponse) {
@@ -42,11 +37,7 @@ async function join(contexts: BrowserContext[]) {
     await expect(p.getByLabel('新增留言')).toBeVisible();
   }
   // Start timing only after every page shows all members online.
-  await Promise.all(
-    pages.map((p) =>
-      expect(p.getByText(contexts.length + ' 人在線', { exact: false })).toBeVisible(),
-    ),
-  );
+  await expectOnline(pages);
   return { pages, path };
 }
 
@@ -135,17 +126,7 @@ test('雙人討論斷線後自動重連並補讀遺漏留言', async ({ browser,
   try {
     const guest = contexts[1];
     // Close only the guest's trip socket so the owner can post while the guest reconnects.
-    await guest.addInitScript(() => {
-      const Native = window.WebSocket;
-      window.WebSocket = class extends Native {
-        constructor(url: string | URL, protocols?: string | string[]) {
-          super(url, protocols);
-          if (url.toString().includes('/ws/trips/')) {
-            window.closeTripSocket = () => this.close(4000);
-          }
-        }
-      };
-    });
+    await enableTripDisconnect(guest);
     const { pages, path } = await join(contexts);
     await pages[1].evaluate(() => window.closeTripSocket());
     await expect(pages[1].getByText('重新連線中', { exact: false })).toBeVisible();

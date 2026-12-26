@@ -132,6 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       E2E_PYTHON: python
+      E2E_POLL_DB: compose
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -182,14 +183,33 @@ jobs:
           invite=$(docker compose exec -T api python -c 'from seed_demo import seed_demo; print(seed_demo()["url"].split("invite=")[1])')
           echo "::add-mask::$invite"
           echo "E2E_INVITE=$invite" >> "$GITHUB_ENV"
-      - run: pnpm e2e
+      - name: Run Chromium E2E including five concurrent voters on PostgreSQL
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ runner.temp }}/chromium.xml
         working-directory: frontend
-      - name: Verify coordination and offline reopening in Firefox and WebKit
+        run: pnpm e2e --reporter=list,junit
+      - name: Verify coordination, offline reopening and five concurrent voters in Firefox and WebKit
         working-directory: frontend
         run: |
           for engine in firefox webkit; do
-            pnpm exec playwright test --browser="$engine" tests/coordination.spec.ts tests/offline-planner.spec.ts tests/live-offline-planner.spec.ts
+            PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/$engine.xml" \
+              pnpm exec playwright test --browser="$engine" --reporter=list,junit \
+                tests/coordination.spec.ts tests/offline-planner.spec.ts \
+                tests/live-offline-planner.spec.ts tests/live-group-polls.spec.ts
           done
+      - name: Require all four five-user scenarios in each Playwright browser
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          for browser in ("chromium", "firefox", "webkit"):
+              report = ElementTree.parse(Path(os.environ["RUNNER_TEMP"]) / f"{browser}.xml")
+              cases = report.findall(".//testcase[@classname='live-group-polls.spec.ts']")
+              if len(cases) < 4 or any(case.find("skipped") is not None for case in cases):
+                  raise SystemExit(f"{browser}: missing or skipped five-user PostgreSQL tests")
+              print(f"{browser}: verified {len(cases)} five-user PostgreSQL tests")
+          PY
       - name: Restore a backup into an empty verification database
         run: |
           set -euo pipefail

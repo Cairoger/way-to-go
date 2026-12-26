@@ -1,17 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { hasDisposableOwner, test } from './disposable-owner';
+import { bell, center, createPoll, post } from './live-trip';
 
 test.skip(!hasDisposableOwner, '請使用隔離的本機測試服務。');
 test.use({ serviceWorkers: 'block' });
-
-async function post(page: Page, path: string, data: object) {
-  const response = await page.request.post('/api/v1' + path, {
-    headers: { 'X-Requested-With': 'WayToGo' },
-    data,
-  });
-  await expect(response).toBeOK();
-  return response.json();
-}
 
 async function joinTrip(owner: Page, guest: Page, title: string) {
   const trip = await post(owner, '/trips', { title });
@@ -19,19 +11,6 @@ async function joinTrip(owner: Page, guest: Page, title: string) {
   await post(guest, '/auth/guest', { code: invitation.code, nickname: '小晴' });
   return trip.id;
 }
-
-function createPoll(page: Page, trip: string, title: string, hours?: number) {
-  return post(page, '/trips/' + trip + '/polls', {
-    title,
-    mode: 'single',
-    kind: 'place',
-    options: [{ text: '海邊' }, { text: '美術館' }],
-    deadline: hours ? new Date(Date.now() + hours * 3600000).toISOString() : null,
-  });
-}
-
-const bell = (page: Page) => page.getByRole('button', { name: /^通知中心/ });
-const center = (page: Page) => page.getByRole('dialog', { name: '通知中心' });
 
 test('手機上查看即將截止的投票，已讀後仍能定位投票，投票後提醒消失', async ({
   browser,
