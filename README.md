@@ -24,7 +24,7 @@ For a first run, you need Docker with Compose, Python 3, and a copy of this repo
 
 ### 2. Download WayToGo and open a terminal
 
-1. On the project page, click the green **Code** button and choose **Download ZIP**. [WayToGo on GitHub](https://github.com/Cairoger/way-to-go)
+1. Open [WayToGo on GitHub](https://github.com/Cairoger/way-to-go). Choose the branch or tag that matches the guide you are reading, then select **Code → Download ZIP**. For an exact commit, replace `COMMIT_SHA` in `https://github.com/Cairoger/way-to-go/archive/COMMIT_SHA.zip` with its full commit ID and open that address.
 2. Extract the ZIP. On Windows, right-click it and select **Extract All**. On macOS, double-click it. On Linux, right-click it and choose the extract option. Open the extracted folders until you see `compose.yaml`, `backend`, and `frontend` together.
 3. Open a terminal in that folder. A terminal is a window where you type commands.
 
@@ -137,12 +137,12 @@ The local `tester` account can create trips. To enable Google sign-in, create a 
 This example uses an Ubuntu server with a public IP address and a domain you can manage. Replace every instance of `trips.example.com` with your own hostname.
 
 1. **Point the domain at your server.** In your domain’s DNS settings, add an `A` record pointing to the server’s public IPv4 address. Allow incoming TCP ports 80 and 443 in the server and cloud firewalls so Caddy can accept connections and obtain an HTTPS certificate. [Caddy HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview)
-2. **Download WayToGo on the server.** Sign in to Ubuntu over SSH and follow the official steps to install Docker Engine and the Compose plugin. For a fresh installation, run these commands one at a time in the SSH terminal. `git clone` downloads the project files directly into the `way-to-go` folder. [Install Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
+2. **Download WayToGo on the server.** Sign in to Ubuntu over SSH and follow the official steps to install Docker Engine and the Compose plugin. For a fresh installation, run these commands in the SSH terminal. The example downloads `main`. To install a different branch or tag, replace `main` with its name before you run `git clone`. [Install Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
 
    ```sh
    sudo apt update
    sudo apt install git python3 nano
-   git clone --depth 1 https://github.com/Cairoger/way-to-go.git way-to-go
+   git clone --depth 1 --branch main https://github.com/Cairoger/way-to-go.git way-to-go
    cd way-to-go
    ```
 

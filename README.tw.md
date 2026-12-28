@@ -22,7 +22,7 @@ WayToGo 是可以自行架設的旅遊規劃網站，適合小團體一起安排
 
 ### 2. 下載 WayToGo，開啟指令視窗
 
-1. 到專案頁按綠色的 **Code**，選 **Download ZIP**。 [WayToGo 專案頁](https://github.com/Cairoger/way-to-go)
+1. 在 [WayToGo 專案頁](https://github.com/Cairoger/way-to-go) 選擇與這份指南相同的分支或標籤，再按 **Code → Download ZIP**。若要下載特定提交，將 `https://github.com/Cairoger/way-to-go/archive/COMMIT_SHA.zip` 裡的 `COMMIT_SHA` 換成完整提交編號，再開啟該網址。
 2. 解壓縮下載的 ZIP。Windows 可以按右鍵選 **解壓縮全部**，macOS 可以點兩下 ZIP，Linux 可以按右鍵選擇解壓縮。打開解壓縮後的資料夾，直到看見 `compose.yaml`、`backend` 和 `frontend`。
 3. 在這個資料夾開啟「終端機」，也就是輸入指令的視窗。依你的系統操作。
 
@@ -135,12 +135,12 @@ docker compose up -d --build --wait
 以下範例使用一台有公開 IP 的 Ubuntu 伺服器，以及一個你可以管理的網域。請把範例中的 `trips.example.com` 全部換成自己的網域。
 
 1. **讓網域連到伺服器。** 到網域管理頁新增 `A` 記錄，指向伺服器的公開 IPv4 位址。在主機和雲端防火牆允許連入 TCP 80、443，讓 Caddy 可以接收連線並自動取得 HTTPS 憑證。 [Caddy 的 HTTPS 條件](https://caddyserver.com/docs/automatic-https#overview)
-2. **在伺服器下載 WayToGo。** 用 SSH 登入 Ubuntu，依官方步驟安裝 Docker Engine 和 Compose 外掛。首次安裝時，在 SSH 視窗逐行執行下列指令。`git clone` 會下載並展開專案到 `way-to-go` 資料夾。 [Ubuntu 的 Docker 安裝步驟](https://docs.docker.com/engine/install/ubuntu/)
+2. **在伺服器下載 WayToGo。** 用 SSH 登入 Ubuntu，依官方步驟安裝 Docker Engine 和 Compose 外掛。首次安裝時，在 SSH 視窗逐行執行下列指令。範例會下載 `main` 分支。若要安裝其他分支或標籤，請先將 `git clone` 指令中的 `main` 換成對應名稱。 [Ubuntu 的 Docker 安裝步驟](https://docs.docker.com/engine/install/ubuntu/)
 
    ```sh
    sudo apt update
    sudo apt install git python3 nano
-   git clone --depth 1 https://github.com/Cairoger/way-to-go.git way-to-go
+   git clone --depth 1 --branch main https://github.com/Cairoger/way-to-go.git way-to-go
    cd way-to-go
    ```
 
