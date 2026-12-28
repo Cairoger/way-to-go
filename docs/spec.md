@@ -390,7 +390,7 @@ MVP 穩定後再實作 P1、P2。
 | AC-002 | 訪客透過有效邀請加入 | 建立 Member 身分，重複加入不產生重複紀錄 | [旅程與邀請](../backend/tests/test_core.py) |
 | AC-003 | 使用過期邀請加入 | 拒絕加入，既有成員不受影響 | [旅程與邀請](../backend/tests/test_core.py) |
 | AC-004 | Member 未經授權修改他人的行程 | API 拒絕寫入 | [行程與權限](../backend/tests/test_planning.py) |
-| AC-005 | Member 拖曳自己建立的行程 | 移動成功，其他項目可被動改變排序 | [行程與權限](../backend/tests/test_planning.py) |
+| AC-005 | Member 拖曳目前有編輯權的行程項目 | 移動成功，其他項目可隨之重新排序，內容及版本維持不變 | [行程與權限](../backend/tests/test_planning.py) |
 | AC-006 | 從候選清單移除已排入行程的景點 | 每日行程仍保留該景點 | [行程與權限](../backend/tests/test_planning.py) |
 | AC-007 | 兩位成員同時編輯同一項目 | 僅一人取得編輯鎖，其他人看到提示 | 雙人操作 |
 | AC-008 | 編輯者異常斷線 | 鎖定逾時後可重新取得 | [行程與權限](../backend/tests/test_planning.py) |
