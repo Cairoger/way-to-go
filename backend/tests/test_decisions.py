@@ -3,6 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 
 def create_poll(client, trip, **fields):
     payload = {
@@ -50,9 +52,18 @@ def test_secret_ballots_and_review_after_new_option(owner, guest, trip):
     assert ballot(owner, poll, 1).status_code == 409
     assert ballot(owner, poll, 1, ballot_version=1).json()["rounds"][0]["review_needed"] is False
     assert ballot(guest, poll, 0).status_code == 200
+    options = [o["id"] for o in poll["rounds"][0]["options"]]
+    expected = {}
+    for voter, choice in ((owner, options[1]), (guest, options[0])):
+        current = voter.get(listing).json()[0]["rounds"][0]
+        assert current["my_choices"] == [choice] and "results" not in current
+        expected[voter.get("/api/v1/auth/me").json()["id"]] = [choice]
     closed = guest.post(path + "/close", json={"version": poll["version"]}).json()
     latest = closed["rounds"][0]
     assert len(latest["results"]["ballots"]) == 2
+    assert {b["user_id"]: b["option_ids"] for b in latest["results"]["ballots"]} == expected
+    assert latest["results"]["counts"] == {key: int(i < 2) for i, key in enumerate(options)}
+    assert owner.get(listing).json()[0]["rounds"][0]["results"] == latest["results"]
     assert set(latest["results"]["winners"]) == {o["id"] for o in latest["options"][:2]}
     assert ballot(owner, closed, 0, ballot_version=2).status_code == 409
     reopened = guest.post(path + "/reopen", json={"version": closed["version"]}).json()
@@ -72,7 +83,8 @@ def test_secret_ballots_and_review_after_new_option(owner, guest, trip):
     assert ballot(owner, reopened, 0).is_success
 
 
-def test_manual_adoption_keeps_item_after_revote(owner, guest, trip):
+@pytest.mark.parametrize("with_existing_item", [False, True])
+def test_manual_adoption_keeps_item_after_revote(owner, guest, trip, with_existing_item):
     poll = create_poll(owner, trip, mode="multiple")
     assert ballot(guest, poll, 1, 2).status_code == 200
     assert ballot(owner, poll, 1).status_code == 200
@@ -80,6 +92,11 @@ def test_manual_adoption_keeps_item_after_revote(owner, guest, trip):
     closed = owner.post(path + "/close", json={"version": poll["version"]}).json()
     days = f"/api/v1/trips/{trip['id']}/days"
     day = owner.post(days, json={}).json()
+    original = None
+    if with_existing_item:
+        original = owner.post(
+            f"/api/v1/days/{day['id']}/items", json={"title": "早午餐", "start_time": "09:00"}
+        ).json()
     payload = {
         "day_id": day["id"],
         "option_id": closed["rounds"][0]["results"]["winners"][0],
@@ -91,8 +108,12 @@ def test_manual_adoption_keeps_item_after_revote(owner, guest, trip):
     assert guest.post(path + "/adopt", json=payload).json() == adopted.json()
     assert owner.post(path + "/reopen", json={"version": closed["version"]}).status_code == 200
     saved = next(d for d in guest.get(days).json() if d["id"] == day["id"])["items"]
-    assert [i["id"] for i in saved] == [adopted.json()["item_id"]]
-    assert saved[0]["title"] == "公園"
+    expected = [original["id"]] if with_existing_item else []
+    assert [i["id"] for i in saved] == [*expected, adopted.json()["item_id"]]
+    if with_existing_item:
+        for key in ("title", "start_time", "version", "created_by", "editable_by"):
+            assert saved[0][key] == original[key]
+    assert saved[-1]["title"] == "公園"
 
 
 def test_adoption_retries_follow_item_lifecycle(owner, guest, trip):

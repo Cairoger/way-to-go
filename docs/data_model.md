@@ -1,19 +1,21 @@
-# §7 資料模型對照 v1.1
+# §7 資料模型 v1.1
 
-2026-11-25，專案擁有者決定沿用既有結構（當時的 Alembic revision 為 `0009`），以保留歷史選票、分派紀錄及訂位資料。以下八個 v1.0 需求名稱對應核定的儲存方式。使用者可見行為及存取權仍依 [PRD 的 FR 與 BR](spec.md) 驗收。
+2026-11-25，專案擁有者決定沿用當時 Alembic revision `0009` 的結構，保留歷史選票、分派紀錄及訂位資料。存取權與產品行為依 [PRD](spec.md) 驗收。
 
-| v1.0 驗收項 | v1.1 儲存方式 |
+| v1.0 需求 | v1.1 儲存方式 |
 | --- | --- |
-| DB-POLLS | `polls` 保存旅程與作者、編輯者，投票規則及截止時間屬於各輪。 |
-| DB-POLL-ROUNDS | `poll_rounds` 以 `(poll_id, number)` 區分輪次。 |
-| DB-POLL-OPTIONS | `poll_options` 的選項與作者屬於特定輪次，以 `round_id` 關聯。 |
-| DB-TASK-LISTS | 共用及個人清單由 `tasks.scope` 區分，個人清單依 `created_by` 分組。各負責人的進度存於 `task_assignees`。 |
-| DB-FLIGHTS | 航班為 `bookings.kind=flight`，各航段依序存於 `segments`。 |
-| DB-FLIGHT-PASSENGERS | 各航段的 `passengers[]` 保存旅客的成員 ID、座位及行李。新增旅客須為本旅程成員。 |
-| DB-ACCOMMODATIONS | 每間住宿為獨立的 `bookings.kind=stay` 預訂，住宿資料在 `stay`，並可關聯行程項目。 |
-| DB-ACCOMMODATION-GUESTS | `bookings.stay.guests[]` 保存住宿成員 ID；變更住客時檢查旅程成員資格。 |
+| DB-POLLS | `polls` 記錄所屬旅程（`trip_id`）、發起者（`created_by`）與目前可編輯者（`editable_by`）。 |
+| DB-POLL-ROUNDS | `poll_rounds` 以 `(poll_id, number)` 唯一識別每一輪，分別記錄投票類型、方式及截止時間。 |
+| DB-POLL-OPTIONS | `poll_options` 以 `round_id` 關聯輪次，以 `created_by` 記錄提案者。同一輪的 `option_text` 不可重複。 |
+| DB-TASK-LISTS | `tasks.scope` 區分共用與個人清單，個人清單依 `created_by` 分組。`task_assignees.state` 記錄各負責人的進度。 |
+| DB-FLIGHTS | 機票預訂的 `bookings.kind` 為 `flight`，各航段依序存入 `segments[]`。 |
+| DB-FLIGHT-PASSENGERS | 每個航段的 `passengers[]` 記錄乘客的成員 ID（`user_id`）、座位（`seat`）及行李（`baggage`）。 |
+| DB-ACCOMMODATIONS | 每間住宿各有一筆 `bookings` 預訂，`kind` 為 `stay`。`stay` 保存住宿資料，`item_id` 可關聯行程項目。 |
+| DB-ACCOMMODATION-GUESTS | `bookings.stay.guests[]` 保存住客的成員 ID。 |
 
-[投票輪次測試](../backend/tests/test_decisions.py)及[任務與訂位測試](../backend/tests/test_preparations.py)涵蓋讀寫、排序與權限。[CI](../.github/workflows/ci.yml)會將資料庫升到目前的 migration head，並與 ORM 模型比對。
+新增至預訂的乘客或住客必須仍是旅程成員。成員退出後，既有預訂可保留其紀錄。
+
+[資料庫契約](../backend/tests/test_contracts.py)驗證欄位、外鍵與唯一鍵。[投票與歷史輪次](../backend/tests/test_decisions.py)及[任務與預訂](../backend/tests/test_preparations.py)測試涵蓋讀寫、排序與權限。
 
 ## 投票提醒
 

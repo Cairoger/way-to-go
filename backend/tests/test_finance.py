@@ -1,5 +1,6 @@
 # Check how shared costs, exchange rates and repayments affect each member's balance.
 
+import socket
 from datetime import date
 from decimal import Decimal
 
@@ -174,3 +175,40 @@ def test_integer_rounding_and_netting():
         balances[who] += n
         balances[to] -= n
     assert all(n == 0 for n in balances.values()) and len(transfers) <= 3
+
+
+def test_settlement_is_only_a_ledger_record(owner, guest, trip, monkeypatch):
+    root = "/api/v1/trips/" + trip["id"]
+    a, b = [client.get("/api/v1/auth/me").json()["id"] for client in (owner, guest)]
+    assert owner.post(root + "/expenses", json=expense(a, b)).status_code == 201
+    before = guest.get(root + "/finance").json()
+    payload = {
+        "from_user_id": b,
+        "to_user_id": a,
+        "amount": "50",
+        "version": before["version"],
+    }
+    path = root + "/settlements"
+    attempts = []
+
+    def reject_connection(_socket, address):
+        attempts.append(address)
+        raise AssertionError("repayment attempted a network connection")
+
+    # Keep a record even if the code calling a provider catches the exception.
+    with monkeypatch.context() as patch:
+        patch.setattr(socket.socket, "connect", reject_connection)
+        patch.setattr(socket.socket, "connect_ex", reject_connection)
+        for field in ("payment_token", "bank_account", "card_number"):
+            invalid = guest.post(path, json={**payload, field: "unused"})
+            assert invalid.status_code == 422
+        assert owner.get(root + "/finance").json()["settlements"] == []
+        recorded = guest.post(path, json=payload)
+        assert recorded.status_code == 201
+        result = owner.get(root + "/finance").json()
+    assert attempts == []
+    assert result["status"] == "settled"
+    assert result["balances"] == {a: "0.00", b: "0.00"}
+    [entry] = result["settlements"]
+    assert entry["id"] == recorded.json()["id"]
+    assert entry["amount"] == "50.00"
