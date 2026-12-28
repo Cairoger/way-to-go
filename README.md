@@ -1,141 +1,143 @@
 # WayToGo
 
-[English](README.en.md)
+**English** · [繁體中文](README.tw.md)
 
-WayToGo 讓旅伴一起排每日行程、投票選景點、記錄開銷和分帳。所有人都用瀏覽器操作。
+WayToGo is a self-hosted trip planner for small groups. Start with a trip name, invite friends, and build a daily itinerary together in the browser. You can vote on places, compare travel dates, track bookings, and split expenses. Changes appear as you plan, so everyone can follow along without refreshing.
 
-**收到旅伴的邀請了嗎？** 如果旅伴已經架好網站，直接開啟邀請連結，依提示填寫暱稱，再按 **加入旅程**。如果拿到的是邀請碼，到對方的 WayToGo 網站，在選單按 **輸入邀請碼**。想在自己的電腦建立旅程，請從下面開始。
+The app uses Traditional Chinese. This guide pairs the labels you see on screen with their English meanings.
 
-## 在本機啟動
+**Got an invitation?** Open the link, enter a nickname if asked, and select **加入旅程** (Join trip). If you have a code, open the menu on your friend’s WayToGo site and select **輸入邀請碼** (Enter invitation code). Guests can join without installing anything or signing in with Google.
 
-### 1. 準備兩個工具
+[Local setup](#run-waytogo-on-your-computer) · [First trip](#create-your-first-trip) · [Invite friends on other devices](#cross-device-invitations) · [Troubleshooting](#troubleshooting) · [Development and checks](#development-and-checks)
 
-- **Docker Desktop** 用來執行 WayToGo。依你的系統安裝，安裝後開啟程式，等到 Docker 引擎開始執行。 [Windows 安裝說明](https://docs.docker.com/desktop/setup/install/windows-install/) · [macOS 安裝說明](https://docs.docker.com/desktop/setup/install/mac-install/) · [Linux 安裝說明](https://docs.docker.com/desktop/setup/install/linux/)
-- **Python 3** 用來產生第一次啟動所需的設定和帳號。電腦已有 Python 3 就可以沿用。Linux 也可從系統的軟體管理工具安裝 `python3`。 [下載 Python 3](https://www.python.org/downloads/)
+## Run WayToGo on your computer
 
-### 2. 下載 WayToGo，開啟指令視窗
+For a first run, you need Docker with Compose, Python 3, and a copy of this repository. Start Docker and open a terminal in the folder that contains `compose.yaml`. You can try the app locally without a Google account.
 
-1. 到專案頁按綠色的 **Code**，選 **Download ZIP**。 [WayToGo 專案頁](https://github.com/Cairoger/way-to-go)
-2. 解壓縮下載的 ZIP。Windows 可以按右鍵選 **解壓縮全部**，macOS 可以點兩下 ZIP，Linux 可以按右鍵選擇解壓縮。打開解壓縮後的資料夾，直到看見 `compose.yaml`、`backend` 和 `frontend`。
-3. 在這個資料夾開啟「終端機」，也就是輸入指令的視窗。依你的系統操作。
+<details>
+<summary>Need help installing the tools or downloading the project?</summary>
 
-   | 系統 | 怎麼開 |
+### 1. Install two tools
+
+- **Docker Desktop** runs WayToGo. Follow the guide for your system, open Docker Desktop, and wait for the Docker engine to start. [Windows guide](https://docs.docker.com/desktop/setup/install/windows-install/) · [macOS guide](https://docs.docker.com/desktop/setup/install/mac-install/) · [Linux guide](https://docs.docker.com/desktop/setup/install/linux/)
+- **Python 3** creates your settings and local account the first time you run WayToGo. If you already have Python 3, you can use it. On Linux, you can also install `python3` with your system’s package manager. [Download Python 3](https://www.python.org/downloads/)
+
+### 2. Download WayToGo and open a terminal
+
+1. On the project page, click the green **Code** button and choose **Download ZIP**. [WayToGo on GitHub](https://github.com/Cairoger/way-to-go)
+2. Extract the ZIP. On Windows, right-click it and select **Extract All**. On macOS, double-click it. On Linux, right-click it and choose the extract option. Open the extracted folders until you see `compose.yaml`, `backend`, and `frontend` together.
+3. Open a terminal in that folder. A terminal is a window where you type commands.
+
+   | System | How to open the terminal |
    | --- | --- |
-   | Windows | 在檔案總管上方的網址列輸入 `powershell`，按 Enter。 |
-   | macOS | 按 Command + 空白鍵，搜尋並開啟「終端機」。輸入 `cd`，按一下空白鍵，把含有 `compose.yaml` 的資料夾從 Finder 拖進終端機，再按 Return。 |
-   | Linux | 在檔案管理員內，於該資料夾的空白處按右鍵，選「在終端機開啟」。若選單沒有這一項，按 Ctrl + L 再按 Ctrl + C 複製資料夾的完整路徑。在終端機輸入 `cd`、一個空白和雙引號，貼上路徑後補上雙引號並按 Enter。例如 `cd "/home/alex/Travel Projects/way-to-go-main"`。 |
+   | Windows | In File Explorer, type `powershell` in the address bar at the top and press Enter. |
+   | macOS | Press Command + Space, search for **Terminal**, and open it. Type `cd`, press the space bar once, drag the folder containing `compose.yaml` from Finder into Terminal, and press Return. |
+   | Linux | In your file manager, right-click an empty area inside the folder and select **Open in Terminal**. If that option is missing, press Ctrl + L and then Ctrl + C to copy the full folder path. In a terminal, type `cd`, a space, and a double quote. Paste the path, add a closing double quote, and press Enter. For example, `cd "/home/alex/Travel Projects/way-to-go-main"`. |
 
-### 3. 建立本機帳號，啟動網站
+</details>
 
-只在第一次安裝時，執行自己系統對應的兩行指令。每次複製一行，貼到剛開好的終端機，按 Enter。
+### First run
 
-**Windows（PowerShell）**
+Run the commands for your system one at a time. The first creates `.env`. The second creates a local account named `tester`. **Save the password now.** It appears only once, next to `密碼` (password). Keep `.env` private. The last command builds and starts the site.
 
-在 PowerShell 先執行 `py -3 --version`。若顯示 Python 3 的版本號，就執行以下兩行。
-
-```powershell
-py -3 deploy/init_env.py
-py -3 deploy/create_test_login.py
-```
-
-若 `py -3 --version` 無法顯示 Python 3 的版本號，改試 `python --version`。如果這次顯示 Python 3，就用以下兩行。
-
-```powershell
-python deploy/init_env.py
-python deploy/create_test_login.py
-```
-
-若兩個指令都找不到 Python 3，請先啟用已安裝的 Python 3 環境，或依第 1 步安裝後重新開啟 PowerShell。
-
-**macOS 或 Linux**
+**macOS or Linux**
 
 ```sh
 python3 deploy/init_env.py
 python3 deploy/create_test_login.py
-```
-
-第一行會建立設定檔 `.env`。第二行會顯示帳號 `tester` 和隨機密碼，密碼只會顯示這一次，請存到密碼管理工具。下次登入仍用這組帳密。第一行輸出提到的 Google 登入是選用功能。
-
-接著，所有系統都在同一個視窗執行這一行。第一次會透過網路下載並建置程式，請等到終端機可以再次輸入指令。
-
-```sh
 docker compose up -d --build --wait
 ```
 
-在同一台電腦用瀏覽器開啟 **[http://localhost:3000](http://localhost:3000)**。看到「旅程總覽」就可以開始使用。
+**Windows (PowerShell)**
 
-## 建立第一趟旅程
+```powershell
+py -3 deploy/init_env.py
+py -3 deploy/create_test_login.py
+docker compose up -d --build --wait
+```
 
-想先看看成品，可以在登入前按首頁的 **翻開旅程手札**，點 **Day 1**、**Day 2** 翻閱唯讀示範，再按 **旅程總覽** 回到首頁。
+If Windows cannot find `py`, run `python --version`. If it reports Python 3, replace `py -3` with `python` in the first two commands.
 
-1. 按 **建立旅程**。在登入視窗找到 **本機測試帳號**，輸入 `tester` 和剛保存的密碼，按 **使用測試帳號登入**。
-2. 在 **旅程名稱** 輸入「台南週末遊」，按 **建立旅程**。日期可以之後再決定。
-3. 在 **每日行程** 的第一天按 **新增活動**。在 **活動名稱** 輸入「台南車站集合」，按 **儲存活動**。你會在第一天的行程表看到這筆活動。
+When the last command finishes, open **[http://localhost:3000](http://localhost:3000)** on the same computer. Look for **旅程總覽** (Trip overview). If you already set up the site, use [Stop and return later](#stop-and-return-later) to restart it.
+
+## Create your first trip
+
+To see an example before signing in, select **翻開旅程手札** (Open trip journal) on the home page. Choose **Day 1** or **Day 2** to browse the read-only itinerary. Select **旅程總覽** (Trip overview) to return.
+
+1. Select **建立旅程** (Create trip). In the **本機測試帳號** (Local test account) section, enter `tester` and your saved password, then select **使用測試帳號登入** (Sign in with test account).
+2. Under **旅程名稱** (Trip name), enter “Tainan weekend” and select **建立旅程** (Create trip). You can decide on dates later.
+3. In **每日行程** (Daily itinerary), select **新增活動** (Add activity) on the first day. Under **活動名稱** (Activity name), enter “Meet at Tainan Station” and select **儲存活動** (Save activity). Your activity now appears on the first day’s itinerary.
 
 <details>
-<summary>查看「旅程總覽」的畫面</summary>
+<summary>See the trip overview screen</summary>
 
-![WayToGo 旅程總覽，顯示建立旅程按鈕和示範手札](docs/assets/workspace.webp)
+![WayToGo trip overview with the Create trip button and example journals](docs/assets/workspace.webp)
 
 </details>
 
-### 邀請一位旅伴
+### Invite a travel companion
 
-1. 在剛建立的旅程中，點 **旅伴** → **產生邀請** → **複製連結**。
-2. 在同一台電腦開一個無痕或私密瀏覽視窗，貼上連結。輸入另一個暱稱，按 **加入旅程**。從這個視窗也能看到「台南車站集合」。
+1. In your new trip, select **旅伴** (Members), then **產生邀請** (Generate invitation) and **複製連結** (Copy link).
+2. Open a private or incognito browser window on the same computer and paste the link. Enter a different nickname and select **加入旅程** (Join trip). You can now see “Meet at Tainan Station” from the guest’s window too.
+3. Keep **每日行程** (Daily itinerary) open in the guest window. When you see **即時同步** (Live sync), add another activity in the original window. The guest should see it without refreshing.
 
-`localhost` 指的是目前使用的這台電腦。如果在另一台伺服器全新架站，新站台會有自己的資料庫，本機練習的旅程會留在這台電腦。打算和朋友共用的旅程，請先架好大家都能連到的 HTTPS 站台，再到該站建立旅程、產生邀請。[跨裝置邀請設定](#跨裝置邀請)
+Invitations last **7 days** by default. Choose **邀請期限** (Invitation period) before you generate one. You can also share the QR code or select **用 Email 邀請** (Invite by email) to open a draft in your mail app. Select **撤銷** (Revoke) to stop new joins through that invitation. People who already joined keep their access.
 
-### 接下來可以做什麼
+`localhost` refers to the computer you are using. A fresh installation on another server has its own database. Your practice trip stays on this computer. For a trip you want to share, first set up a site your friends can reach over HTTPS, then create the trip and its invitation there. [Set up cross-device invitations](#cross-device-invitations)
 
-| 你想做的事 | 到哪裡操作 |
+### What else can I do?
+
+| What you want to do | Where to go |
 | --- | --- |
-| 決定去哪裡、何時出發 | 在 **候選景點** 收藏地點，在 **日期協調** 標記有空的日子，或到 **投票** 讓大家表決。 |
-| 查看投票提醒 | 點右上角的鈴鐺。截止前 24 小時內，尚未投票的成員會在 **通知中心** 看到提醒。點 **前往投票** 可直接開啟該投票，投票後提醒就會消失。可在 **通知偏好** 關閉。 |
-| 提醒未投票的旅伴 | 旅程擁有者可在 **通知中心 → 提醒管理** 查看可提醒人數，或從投票卡片按 **提醒未投票者** 並確認送出。提醒只送到站內，同一輪每人每小時最多收到一次手動提醒。 |
-| 整理訂位、行李和費用 | 在 **交通與住宿** 記錄預訂，用 **行前清單** 分配任務，在 **預算與分帳** 記錄誰先付款、誰要分攤。 |
-| 斷網時查看行程 | 在旅程頁面展開 **離線閱讀**，按 **儲存離線旅程**。出發前可在同一處更新，登出會清除這個帳號的離線副本。 |
+| Decide where and when to go | Save places under **候選景點** (Places), mark days you are free under **日期協調** (Availability), or let the group choose under **投票** (Polls). |
+| Check poll reminders | Select the bell to see polls that close within 24 hours and still need your vote. Select **前往投票** (Go to poll). The reminder disappears when you vote. You can opt out under **通知偏好** (Notification preferences). |
+| Remind companions to vote | Trip owners can check eligible counts under **通知中心 → 提醒管理** (Notification center → Manage reminders) or select **提醒未投票者** (Remind non-voters) on the poll and confirm. Each person can receive one manual in-app reminder per round per hour. |
+| Manage bookings, packing, and costs | Use **交通與住宿** (Transport and lodging) for bookings, **行前清單** (Checklist) for tasks, and **預算與分帳** (Budget and expenses) to record who paid and who shares the cost. Settle payments outside WayToGo. |
+| See the day’s stops on a map | Open **旅程地圖** (Trip map). Under **行程序列連線** (Connect stops), pick a day. The dashed line shows the order of stops. Use a navigation app for the actual route. |
+| Restore a deleted trip | The owner can open **回收區** (Trash) and select **復原** (Restore) before 30 days have passed. Archived trips are under **已封存** (Archived). |
+| Read the itinerary offline | On the trip page, expand **離線閱讀** (Offline reading) and select **儲存離線旅程** (Save offline trip). Update it there before you leave. Signing out clears that account’s offline copy. |
 
-## 停止與下次開啟
+## Stop and return later
 
-回到原本安裝 WayToGo、含有 `compose.yaml` 的資料夾。在自己的電腦上先開啟 Docker Desktop。管理 Ubuntu 伺服器時，先用 SSH 登入再進入該資料夾。停止網站後，已儲存的旅程會保留。
+Return to the folder where you installed WayToGo, the one containing `compose.yaml`. On your own computer, open Docker Desktop first. To manage the Ubuntu server, sign in over SSH and enter the project folder there. Your saved trips are kept when you stop the site.
 
-| 你想做的事 | 本機（Docker Desktop） | Ubuntu 伺服器（Docker Engine） |
+| What you want to do | Your computer (Docker Desktop) | Ubuntu server (Docker Engine) |
 | --- | --- | --- |
-| 停止 WayToGo | `docker compose down` | `sudo docker compose down` |
-| 下次繼續使用 | `docker compose up -d --wait` | `sudo docker compose up -d --wait` |
+| Stop WayToGo | `docker compose down` | `sudo docker compose down` |
+| Start it again | `docker compose up -d --wait` | `sudo docker compose up -d --wait` |
 
-重新啟動後，開啟上次成功使用的網址。本機預設是 [http://localhost:3000](http://localhost:3000)，公開站台則使用自己的 HTTPS 網址。
+Open the same address that worked last time. The local default is [http://localhost:3000](http://localhost:3000). For a public site, use its HTTPS address.
 
-## 遇到問題時
+## Troubleshooting
 
-下表提到的 `.env` 和 `compose.yaml` 在同一個資料夾。macOS 的 Finder 可按 Command + Shift + 句點（`.`）顯示隱藏檔，Linux 的檔案管理員通常可按 Ctrl + H。在 Windows 可以直接於該資料夾的 PowerShell 輸入 `notepad .env` 開啟。
+The `.env` file is in the same folder as `compose.yaml`. To see hidden files, press Command + Shift + period (`.`) in macOS Finder, or Ctrl + H in most Linux file managers. On Windows, you can open the file by typing `notepad .env` in PowerShell in that folder.
 
-| 你看到的情況 | 可以怎麼做 |
+| What you see | What to do |
 | --- | --- |
-| 找不到 `py`、`python3` 或 `docker` | 確認第 1 步的工具已安裝，重新開啟終端機。在 Windows 執行 `py -3 --version` 或 `python --version`，在 macOS 或 Linux 執行 `python3 --version`，應顯示 Python 3 的版本。用 `docker compose version` 確認 Docker Compose 已安裝。 |
-| 找不到 `deploy/init_env.py`，或出現 `no configuration file provided` | 回到解壓縮後能看見 `compose.yaml` 的資料夾，依第 2 步在該處開啟終端機。 |
-| 顯示 `.env already exists` 或「測試帳號已設定」 | 代表那一步已經完成。保留現有設定與密碼，接著執行下一步。 |
-| 登入視窗沒有「本機測試帳號」 | 用本機網址開啟網站。若之前略過建立帳號，補跑第 3 步的第二行，然後停止並重新啟動 WayToGo。 |
-| 忘了 `tester` 密碼 | 停止網站，用文字編輯器開啟 `.env`，只清空 `LOCAL_TEST_USERNAME` 和 `LOCAL_TEST_PASSWORD_HASH` 等號後的值。儲存後，執行第 3 步的第二行產生新密碼，再啟動網站。 |
-| Docker 無法連線，或瀏覽器打不開首頁 | 開啟 Docker Desktop，等引擎啟動，再執行 `docker compose up -d --build --wait`。若指令失敗，執行 `docker compose ps -a` 查看各服務狀態，再用 `docker compose logs --tail=50 db api frontend web` 查看原因。 |
-| 顯示 `port is already allocated` 或 `address already in use` | 連接埠 3000 已被占用。可在 `.env` 將 `HTTP_PORT` 改成 `3001`、`PUBLIC_ORIGIN` 改成 `http://localhost:3001`，再次執行啟動指令，再開啟新網址。 |
+| `py`, `python3`, or `docker` is not recognized | Check that Docker and Python 3 are installed, then open a new terminal. On Windows, run `py -3 --version` or `python --version`. On macOS or Linux, run `python3 --version`. You should see a Python 3 version. Use `docker compose version` to check that Docker Compose is available. |
+| The terminal cannot find `deploy/init_env.py` or says `no configuration file provided` | Go back to the extracted folder where you can see `compose.yaml`, then open a terminal there as shown in the local setup guide. |
+| You see `.env already exists` or `測試帳號已設定` (test account already configured) | That step was completed earlier. Keep the existing settings and saved password, and continue with the next step. |
+| The sign-in window has no **本機測試帳號** (Local test account) section | Open the site at its local address. If you skipped account creation, run the second command under [First run](#first-run) for your system, then stop and start WayToGo. |
+| You forgot the `tester` password | Stop the site and open `.env` in a text editor. Clear only the values after `=` for `LOCAL_TEST_USERNAME` and `LOCAL_TEST_PASSWORD_HASH`. Save the file, run the second command under [First run](#first-run) to generate a new password, then start the site. |
+| An activity is locked for editing | Close the editor in the other tab. If the connection dropped, try again after 90 seconds from the last lock renewal. Reopen the activity to load the latest version. |
+| Docker cannot connect, or the home page will not open | Open Docker Desktop, wait for the engine to start, and run `docker compose up -d --build --wait` again. If it fails, run `docker compose ps -a` to check each service, then `docker compose logs --tail=50 db api frontend web` for details. |
+| `port is already allocated` or `address already in use` | Another program is using port 3000. In `.env`, set `HTTP_PORT` to `3001` and `PUBLIC_ORIGIN` to `http://localhost:3001`. Run the start command again and open the new address. |
 
-## 部署與備份
+## Deployment and backups
 
-### Google 登入
+### Google sign-in
 
-本機使用 `tester` 即可建立旅程。要開放 Google 登入，在 Google Cloud 建立「網頁應用程式」OAuth 用戶端，將 `http://localhost:3000/api/v1/auth/google/callback` 加入授權重新導向 URI，並在 `.env` 填入 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`。若改過連接埠，請換成實際使用的埠號。公開站台請將 URI 開頭改為實際 HTTPS 網址。套用設定時，請依上方「停止與下次開啟」表格，選用對應環境的指令。 [Google 登入設定說明](https://developers.google.com/identity/openid-connect/openid-connect)
+The local `tester` account can create trips. To enable Google sign-in, create a **Web application** OAuth client in Google Cloud. Register `http://localhost:3000/api/v1/auth/google/callback` as an authorized redirect URI and set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. If you changed the local port, use that port in the URI. For a shared site, use its actual HTTPS address with the same callback path. To apply the settings, use the stop and start commands in the column for your system under “Stop and return later.” [Google sign-in setup](https://developers.google.com/identity/openid-connect/openid-connect)
 
-### 跨裝置邀請
+### Cross-device invitations
 
 <details>
-<summary>在 Ubuntu 伺服器上建立能從手機開啟的 HTTPS 網址</summary>
+<summary>Set up an HTTPS address that friends can open on their phones</summary>
 
-以下範例使用一台有公開 IP 的 Ubuntu 伺服器，以及一個你可以管理的網域。請把範例中的 `trips.example.com` 全部換成自己的網域。
+This example uses an Ubuntu server with a public IP address and a domain you can manage. Replace every instance of `trips.example.com` with your own hostname.
 
-1. **讓網域連到伺服器。** 到網域管理頁新增 `A` 記錄，指向伺服器的公開 IPv4 位址。在主機和雲端防火牆允許連入 TCP 80、443，讓 Caddy 可以接收連線並自動取得 HTTPS 憑證。 [Caddy 的 HTTPS 條件](https://caddyserver.com/docs/automatic-https#overview)
-2. **在伺服器下載 WayToGo。** 用 SSH 登入 Ubuntu，依官方步驟安裝 Docker Engine 和 Compose 外掛。首次安裝時，在 SSH 視窗逐行執行下列指令。`git clone` 會下載並展開專案到 `way-to-go` 資料夾。 [Ubuntu 的 Docker 安裝步驟](https://docs.docker.com/engine/install/ubuntu/)
+1. **Point the domain at your server.** In your domain’s DNS settings, add an `A` record pointing to the server’s public IPv4 address. Allow incoming TCP ports 80 and 443 in the server and cloud firewalls so Caddy can accept connections and obtain an HTTPS certificate. [Caddy HTTPS requirements](https://caddyserver.com/docs/automatic-https#overview)
+2. **Download WayToGo on the server.** Sign in to Ubuntu over SSH and follow the official steps to install Docker Engine and the Compose plugin. For a fresh installation, run these commands one at a time in the SSH terminal. `git clone` downloads the project files directly into the `way-to-go` folder. [Install Docker on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
 
    ```sh
    sudo apt update
@@ -144,9 +146,9 @@ docker compose up -d --build --wait
    cd way-to-go
    ```
 
-   在這個資料夾會看到 `compose.yaml`。首次設定請執行 `python3 deploy/init_env.py`。用 `nano .env` 將 `PUBLIC_ORIGIN` 改為 `https://trips.example.com`，確認 `BIND_ADDRESS=127.0.0.1`、`HTTP_PORT=3000`。在 nano 按 Ctrl + O、Enter 儲存，再按 Ctrl + X 離開。
-3. **設定旅程建立者的登入。** 依上方 Google 登入步驟，把 `https://trips.example.com/api/v1/auth/google/callback` 登記為授權重新導向 URI，在 `.env` 填入 Google 用戶端 ID 和密鑰。若外部 OAuth 應用程式仍在測試階段，將建立旅程的 Google 帳號加入測試使用者。儲存後執行 `sudo docker compose up -d --build --wait`。 [Google 同意畫面與測試使用者](https://developers.google.com/workspace/guides/configure-oauth-consent)
-4. **讓 Caddy 將 HTTPS 連線轉給 WayToGo。** 在同一台伺服器依官方 Ubuntu 套件說明安裝 Caddy。用 `sudo nano /etc/caddy/Caddyfile` 加入下方區塊。若 WayToGo 用另一個連接埠，把 `3000` 換成 `HTTP_PORT` 的值。[安裝 Caddy](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) · [反向代理教學](https://caddyserver.com/docs/quick-starts/reverse-proxy)
+   You should now see `compose.yaml` in this folder. On a fresh installation, run `python3 deploy/init_env.py`. Run `nano .env` and change `PUBLIC_ORIGIN` to `https://trips.example.com`. Check that `BIND_ADDRESS=127.0.0.1` and `HTTP_PORT=3000`. In nano, press Ctrl + O and Enter to save, then Ctrl + X to exit.
+3. **Set up sign-in for the trip owner.** Follow the Google sign-in instructions above. Register `https://trips.example.com/api/v1/auth/google/callback` as an authorized redirect URI and add the Google client ID and secret to `.env`. If the external OAuth app is in testing, add the trip owner’s Google account as a test user. Save the file and run `sudo docker compose up -d --build --wait`. [Google consent screen and test users](https://developers.google.com/workspace/guides/configure-oauth-consent)
+4. **Forward HTTPS traffic to WayToGo.** Install Caddy directly on the same server using its Ubuntu package instructions. Run `sudo nano /etc/caddy/Caddyfile` and add the block below. If WayToGo uses another port, replace `3000` with your `HTTP_PORT` value, then save the file. [Install Caddy](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) · [Reverse proxy guide](https://caddyserver.com/docs/quick-starts/reverse-proxy)
 
    ```caddyfile
    trips.example.com {
@@ -154,36 +156,36 @@ docker compose up -d --build --wait
    }
    ```
 
-5. **套用設定。** 執行 `sudo caddy validate --config /etc/caddy/Caddyfile`。確認設定有效後執行 `sudo systemctl reload caddy`。 [管理 Caddy 服務](https://caddyserver.com/docs/running)
-6. **用手機驗證。** 在電腦用新的 HTTPS 網址開啟首頁，按 **建立旅程** → **使用 Google 登入**，建立旅程和第一個活動，再到 **旅伴** 產生新邀請。把連結傳到手機，切換到行動網路後開啟，輸入暱稱並按 **加入旅程**。手機看得到剛才的活動，就完成了。
+5. **Apply the settings.** Run `sudo caddy validate --config /etc/caddy/Caddyfile`. Once it confirms the configuration is valid, run `sudo systemctl reload caddy`. [Manage the Caddy service](https://caddyserver.com/docs/running)
+6. **Check from a phone.** On your computer, open the new HTTPS address, select **建立旅程** (Create trip) and **使用 Google 登入** (Sign in with Google). Create a trip and its first activity, then open **旅伴** (Members) and generate a new invitation. Send the link to your phone, switch to mobile data, open the link, enter a nickname, and select **加入旅程** (Join trip). You should see the activity you just created.
 
 </details>
 
 <details>
-<summary>管理備份、可編輯的範例與選用推播</summary>
+<summary>Manage backups, the editable sample, and optional push notifications</summary>
 
-若你依上方 Ubuntu 伺服器範例安裝，以下的 `docker compose` 指令同樣要在前面加上 `sudo`。
+If you followed the Ubuntu server example, also prefix the `docker compose` commands below with `sudo`.
 
-- **備份**　旅程和附件存於 PostgreSQL。備份服務啟動時及每隔 24 小時把檔案寫入 `backups/`，成功後清理超過七天的備份。可將 `BACKUP_DIR` 指向另一個儲存裝置，並另行安全保存 `.env` 和固定的 `INVITATION_SIGNING_KEY`（若有設定）。用 `docker compose logs restore-drill` 查看還原演練結果，或用 `docker compose run --rm --no-deps restore-drill --all` 檢查所有保留的每日備份。
-- **可編輯的範例**　執行 `docker compose exec api python seed_demo.py` 會建立一趟台南旅程並顯示 24 小時有效的成員邀請。每次執行都會建立新旅程。
-- **瀏覽器推播**　在已啟動的站台執行下方指令，把輸出私密保存為 `.env` 的 `VAPID_PRIVATE_KEY`。將 `VAPID_SUBJECT` 設為維護者的 `mailto:` 聯絡信箱，再停止並重新啟動網站。使用者可在通知中心按 **啟用這台裝置的推播**。
+- **Backups.** PostgreSQL stores trips and attachments. The backup service writes to `backups/` on startup and every 24 hours. After a successful backup, it removes backups older than seven days. Set `BACKUP_DIR` to another storage device and keep a separate, secure copy of `.env` and any fixed `INVITATION_SIGNING_KEY`. Use `docker compose logs restore-drill` to see automatic restore results, or run `docker compose run --rm --no-deps restore-drill --all` to check all retained daily backups.
+- **Editable sample.** Run `docker compose exec api python seed_demo.py` to create a Tainan trip and receive a member invitation valid for 24 hours. Each run creates a new trip.
+- **Browser push notifications.** Push alerts cover mentions in comments. Poll reminders stay in the app. Run the command below on a running site. Save its output privately as `VAPID_PRIVATE_KEY` in `.env` and set `VAPID_SUBJECT` to a `mailto:` address for the site administrator. Stop and start the site. Users can then select **啟用這台裝置的推播** (Enable push on this device) in the notification center.
 
 ```sh
 docker compose exec api python -c "import base64; from cryptography.hazmat.primitives.asymmetric import ec; print(base64.urlsafe_b64encode(ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value.to_bytes(32, 'big')).rstrip(b'=').decode())"
 ```
 
-其他設定（含附件大小、地點搜尋、天氣和匯率服務）列於 [設定範本](.env.example)。
+You can also set attachment limits and configure place search, weather, and exchange rates in the [settings template](.env.example).
 
 </details>
 
-## 開發與驗證
+## Development and checks
 
 <details>
-<summary>從原始碼啟動前後端、執行測試</summary>
+<summary>Run the backend and frontend from source or run tests</summary>
 
-以下範例使用 macOS 或 Linux 終端機、Python 3.12、Node.js 24 和 `pnpm@11.25.0`。先停止佔用 3000 埠的本機站台。在專案資料夾開兩個終端機視窗。
+These macOS and Linux examples use Python 3.12, Node.js 24, and `pnpm@11.25.0`. Stop any local site using port 3000 first. Open two terminals in the project folder.
 
-第一個視窗啟動 FastAPI 和獨立的 SQLite 開發資料庫。
+In the first terminal, start FastAPI with a separate SQLite development database.
 
 ```sh
 cd backend
@@ -196,7 +198,7 @@ alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-第二個視窗啟動 Next.js。
+In the second terminal, start Next.js.
 
 ```sh
 cd frontend
@@ -204,12 +206,24 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-瀏覽器開啟 `http://localhost:3000`。前端將 API 和 WebSocket 轉送到 8000 埠，登入設定也須傳給後端程序。
+Open `http://localhost:3000` in your browser. Next.js forwards API and WebSocket requests to port 8000. For a sample trip, run `python seed_demo.py` in the first terminal after the migration and before starting Uvicorn. Open the invitation it prints once both servers are running. To create your own trips, pass the sign-in settings to the backend process.
 
-- 後端檢查可在已啟用虛擬環境的 `backend` 執行 `python -m pytest -q`、`alembic check`、`ruff check .`。前端可在 `frontend` 執行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。
-- 在獨立測試站驗證登入與多人協作，請參考[瀏覽器驗收指引](docs/README.md#瀏覽器驗收)。
-- Docker 站台可用瀏覽器查看 [API 文件](http://localhost:3000/docs) 和 [健康檢查](http://localhost:3000/health)。若改過連接埠，請在上次使用的網址後加上 `/docs` 或 `/health`。正常時健康檢查會顯示 `{"status":"ok"}`。
+- In `backend` with the virtual environment active, run `python -m pytest -q`, `alembic check`, and `ruff check .`. In `frontend`, run `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test`, and `pnpm build`.
+- On the Docker site, open the [API reference](http://localhost:3000/docs) or the [health check](http://localhost:3000/health). If you changed the port, append `/docs` or `/health` to the address you use. A healthy site returns `{"status":"ok"}`.
 
 </details>
 
-[文件索引](docs/README.md) · [需求規格](docs/spec.md) · [資料模型](docs/data_model.md)
+### Test with Chromium
+
+Once the dependencies above are installed, open a terminal at the repository root and activate the backend virtual environment. These tests use a temporary site, database, and test account. They cover email invitation drafts, live itinerary updates, maps without background tiles, and poll reminders.
+
+```sh
+cd frontend
+pnpm exec playwright install chromium
+cd ..
+python backend/run_live_acceptance.py --browser chromium tests/live-planner-contracts.spec.ts tests/live-poll-reminders.spec.ts
+```
+
+See the [browser testing guide (in Chinese)](docs/README.md#瀏覽器驗收) for more scenarios.
+
+[Documentation (in Chinese)](docs/README.md) · [Product requirements (in Chinese)](docs/spec.md) · [Data model (in Chinese)](docs/data_model.md)

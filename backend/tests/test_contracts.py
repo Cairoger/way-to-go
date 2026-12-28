@@ -1,5 +1,6 @@
 # Check required API routes, database columns and links between tables.
 
+import pytest
 from sqlalchemy import inspect
 
 from app.core import get_engine
@@ -108,10 +109,14 @@ def test_planning_and_voting_references():
         "trip_days": {"trip_id": "trips"},
         "places": {"trip_id": "trips"},
         "itinerary_items": {"day_id": "trip_days", "place_id": "places"},
-        "polls": {"trip_id": "trips"},
+        "polls": {"trip_id": "trips", "created_by": "users", "editable_by": "users"},
         "poll_rounds": {"poll_id": "polls"},
-        "poll_options": {"round_id": "poll_rounds"},
-        "ballots": {"round_id": "poll_rounds"},
+        "poll_options": {"round_id": "poll_rounds", "created_by": "users"},
+        "ballots": {"round_id": "poll_rounds", "user_id": "users"},
+        "ballot_choices": {"ballot_id": "ballots", "option_id": "poll_options"},
+        "tasks": {"trip_id": "trips", "created_by": "users"},
+        "task_assignees": {"task_id": "tasks", "user_id": "users"},
+        "bookings": {"trip_id": "trips", "created_by": "users", "item_id": "itinerary_items"},
         "poll_reminders": {"user_id": "users", "round_id": "poll_rounds"},
     }
     for table, links in required.items():
@@ -121,3 +126,38 @@ def test_planning_and_voting_references():
             if len(key["constrained_columns"]) == 1 and key["referred_columns"] == ["id"]
         }
         assert links.items() <= actual.items(), (table, links.items() - actual.items())
+
+
+@pytest.mark.parametrize(
+    ("table", "columns"),
+    [
+        pytest.param("poll_rounds", {"poll_id", "number"}, id="DB-POLL-ROUNDS"),
+        pytest.param("poll_options", {"round_id", "option_text"}, id="DB-POLL-OPTIONS"),
+        pytest.param("task_assignees", {"task_id", "user_id"}, id="DB-TASK-LISTS"),
+    ],
+)
+def test_one_record_per_business_key(table, columns):
+    db = inspect(get_engine())
+    keys = db.get_unique_constraints(table)
+    keys += [index for index in db.get_indexes(table) if index["unique"]]
+    assert any(set(key["column_names"]) == columns for key in keys), (table, columns)
+    nullable = {c["name"] for c in db.get_columns(table) if c["nullable"]}
+    assert not columns.intersection(nullable)
+
+
+def test_rejected_requests_are_traceable(client, guest, trip):
+    path = "/api/v1/trips/" + trip["id"]
+    errors = [
+        (client.get(path), 401),
+        (guest.patch(path, json={"version": 1, "title": "無權修改"}), 403),
+        (guest.post(path + "/days", json={"timezone": "Unknown/Invalid"}), 422),
+    ]
+    ids = set()
+    for response, status in errors:
+        assert response.status_code == status
+        error = response.json()
+        for key in ("code", "message", "request_id"):
+            assert isinstance(error[key], str) and error[key].strip()
+        assert response.headers["X-Request-ID"] == error["request_id"]
+        ids.add(error["request_id"])
+    assert len(ids) == len(errors)

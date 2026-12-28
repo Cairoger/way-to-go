@@ -4,7 +4,7 @@ import base64
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from datetime import timedelta
+from datetime import datetime, timedelta
 from threading import Barrier
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
-from app import auth
+from app import auth, trips
 from app.core import COOKIE, digest, make_session
 from app.main import app
 from app.models import Invitation, LoginSession, OAuthAttempt, utcnow
@@ -22,14 +22,20 @@ from app.realtime import hub
 
 def test_guest_invite_lifecycle(owner, guest, client, trip, invitation):
     members = f"/api/v1/trips/{trip['id']}/members"
-    assert len(owner.get(members).json()) == 2
-    assert guest.post("/api/v1/trips", json={"title": "新旅程"}).status_code == 403
+    joined = owner.get(members).json()
+    assert len(joined) == 2
+    visitor = guest.get("/api/v1/auth/me").json()["id"]
+    assert [m["id"] for m in joined if m["role"] == "member"] == [visitor]
+    forbidden = guest.post("/api/v1/trips", json={"title": "新旅程"})
+    assert forbidden.status_code == 403
+    assert forbidden.json()["code"] == "GOOGLE_REQUIRED"
+    assert "Google" in forbidden.json()["message"]
     assert client.get(members).status_code == 401
     assert (
         guest.post("/api/v1/invitations/accept", json={"code": invitation["code"]}).status_code
         == 200
     )
-    assert len(owner.get(members).json()) == 2
+    assert owner.get(members).json() == joined
     invite_url = f"/api/v1/trips/{trip['id']}/invitations"
     assert owner.delete(invite_url + "/" + invitation["id"]).status_code == 204
     body = {"code": invitation["code"], "nickname": "晚到"}
@@ -43,6 +49,55 @@ def test_guest_invite_lifecycle(owner, guest, client, trip, invitation):
         == 403
     )
     assert guest.get(members).status_code == 200
+    assert owner.get(members).json() == joined
+
+
+def test_invitation_expires_at_seven_days_without_revoking_membership(
+    owner, guest, client, trip, monkeypatch
+):
+    now = issued = utcnow()
+    monkeypatch.setattr(trips, "utcnow", lambda: now)
+    path = f"/api/v1/trips/{trip['id']}"
+    invitation = owner.post(path + "/invitations", json={}).json()
+    boundary = issued + timedelta(days=7)
+    assert datetime.fromisoformat(invitation["expires_at"]) == boundary
+    assert invitation["url"].endswith("?invite=" + invitation["code"])
+    now = boundary - timedelta(seconds=1)
+    body = {"code": invitation["code"]}
+    assert guest.post("/api/v1/invitations/accept", json=body).status_code == 200
+    now = boundary
+    denied = client.post("/api/v1/auth/guest", json={**body, "nickname": "遲到的訪客"})
+    assert denied.status_code == 403
+    assert guest.get(path).status_code == 200
+    assert len(owner.get(path + "/members").json()) == 2
+
+
+def test_title_only_trip_can_be_planned_before_dates_and_edited_after_completion(owner, trip):
+    path = "/api/v1/trips/" + trip["id"]
+    assert trip["start_date"] is None and trip["end_date"] is None
+    assert trip["created_by"] == trip["owner_id"] and trip["created_at"]
+    assert trip["status"] == "planning"
+    fields = {
+        "destinations": ["台南", "京都"],
+        "cover": "https://example.invalid/cover.jpg",
+        "description": "慢遊",
+        "currency": "JPY",
+        "start_date": "2027-04-02",
+        "end_date": "2027-04-03",
+    }
+    active = trip
+    for state in ("confirmed", "traveling", "completed"):
+        payload = {"status": state, "version": active["version"]}
+        if state == "confirmed":
+            payload.update(fields)
+        saved = owner.patch(path, json=payload)
+        assert saved.status_code == 200, saved.text
+        active = owner.get(path).json()
+        assert active["status"] == state
+        assert all(active[key] == value for key, value in fields.items())
+    assert [d["date"] for d in owner.get(path + "/days").json()] == ["2027-04-02", "2027-04-03"]
+    edited = owner.patch(path, json={"version": active["version"], "day_count": 3})
+    assert edited.status_code == 200 and owner.get(path).json()["day_count"] == 3
 
 
 def test_overlapping_trip_retries_return_the_same_trip(owner):
@@ -115,6 +170,13 @@ def test_member_removal_transfers_poll_control_and_transfer_owner(owner, guest, 
             "options": [{"text": "2027-02-12"}, {"text": "2027-02-13"}],
         },
     ).json()
+
+    def assert_owner(viewer, expected):
+        members = viewer.get(path + "/members").json()
+        assert [m["id"] for m in members if m["role"] == "owner"] == [expected]
+        assert viewer.get(path).json()["owner_id"] == expected
+
+    assert_owner(owner, first_id)
     assert owner.delete(path + "/members/" + first_id).status_code == 409
     assert (
         guest.post(path + "/transfer", json={"user_id": first_id, "version": 1}).status_code == 403
@@ -125,7 +187,9 @@ def test_member_removal_transfers_poll_control_and_transfer_owner(owner, guest, 
         ).status_code
         == 200
     )
+    assert_owner(owner, second_id)
     assert guest.delete(path + "/members/" + first_id).status_code == 204
+    assert_owner(guest, second_id)
     assert owner.get(path).status_code == 403
     assert owner.get(path + "/polls").status_code == 403
     inherited = guest.get(path + "/polls").json()[0]

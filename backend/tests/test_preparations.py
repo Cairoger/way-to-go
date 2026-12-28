@@ -5,6 +5,7 @@ from conftest import browser
 from app.core import make_session
 from app.models import utcnow
 from app.planning_models import ItineraryItem
+from app.preparation_models import Booking
 
 
 def test_existing_task_and_booking_links_survive_item_removal(owner, trip):
@@ -144,6 +145,11 @@ def test_reservation_privacy_and_edits(owner, guest, invitation, trip):
     assert updated["version"] == 2
     assert [segment["number"] for segment in updated["segments"]] == ["WT12", "WT10"]
     assert updated["segments"][1]["passengers"] == leg["passengers"]
+    with make_session() as db:
+        stored = db.get(Booking, row["id"])
+        assert stored.kind == "flight"
+        assert [s["number"] for s in stored.segments] == ["WT12", "WT10"]
+        assert stored.segments[1]["passengers"] == leg["passengers"]
     assert owner.request("DELETE", base + "/" + row["id"], json={"version": 1}).status_code == 409
     assert (
         owner.post(
@@ -160,6 +166,37 @@ def test_reservation_privacy_and_edits(owner, guest, invitation, trip):
     }
     assert owner.post(base, json=stay).status_code == 201
     assert "reference" not in guest.get(base).json()[1]
+
+
+def test_booking_membership_is_checked_when_adding_travelers(owner, guest, trip):
+    base = f"/api/v1/trips/{trip['id']}"
+    guest_id = guest.get("/api/v1/auth/me").json()["id"]
+    bookings = base + "/bookings"
+    dates = {"check_in": "2027-04-11", "check_out": "2027-04-12"}
+    hotel = {"kind": "stay", "title": "車站旅館", "stay": {**dates, "guests": [guest_id]}}
+    first = owner.post(bookings, json=hotel).json()
+    empty = owner.post(bookings, json=hotel | {"stay": dates}).json()
+    assert first["id"] != empty["id"]
+    assert owner.delete(base + "/members/" + guest_id).status_code == 204
+    rejected = owner.put(bookings + "/" + empty["id"], json=hotel | {"version": 1})
+    assert rejected.status_code == 422 and rejected.json()["code"] == "INVALID_MEMBERS"
+
+    leg = {
+        "number": "WT10",
+        "origin": "TPE",
+        "destination": "NRT",
+        "departure": "2027-04-11T09:00:00+08:00",
+        "arrival": "2027-04-11T13:00:00+09:00",
+        "passengers": [{"user_id": guest_id}],
+    }
+    rejected = owner.post(bookings, json={"kind": "flight", "title": "機票", "segments": [leg]})
+    assert rejected.status_code == 422 and rejected.json()["code"] == "INVALID_MEMBERS"
+    assert {r["id"] for r in owner.get(bookings).json()} == {first["id"], empty["id"]}
+    with make_session() as db:
+        original = db.get(Booking, first["id"])
+        assert original.kind == "stay" and original.stay["guests"] == [guest_id]
+        untouched = db.get(Booking, empty["id"])
+        assert untouched.version == 1 and untouched.stay["guests"] == []
 
 
 def test_owner_maintains_departed_creators_public_booking_only(owner, guest, invitation, trip):
