@@ -3,6 +3,9 @@ name: WayToGo
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # Run the installed Safari browser on pull requests and manual runs.
@@ -11,22 +14,38 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.12"}
-      - uses: actions/setup-node@v4
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: {persist-credentials: false}
+      - uses: &setup-python actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with: &python-dev
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - &setup-node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with: {node-version: 24}
-      - uses: pnpm/action-setup@v4
-        with: {version: 11.25.0}
-      - run: python -m pip install -r backend/requirements-dev.txt selenium==4.38.0
-      - run: pnpm install --frozen-lockfile
-        working-directory: frontend
+      - &setup-pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+          cache: true
+          cache_dependency_path: frontend/pnpm-lock.yaml
+      - name: Install Safari and frontend dependencies in parallel
+        run: |
+          python -m pip install -r backend/requirements-dev.txt selenium==4.38.0 &
+          pip_pid=$!
+          status=0
+          pnpm --dir frontend install --frozen-lockfile || status=$?
+          wait "$pip_pid" || status=$?
+          exit "$status"
       - run: sudo safaridriver --enable
       - run: python backend/run_live_acceptance.py --production --browser safari
 
   # Compare restored tables with their originals, then check access through the API.
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-alpine
@@ -35,7 +54,7 @@ jobs:
           POSTGRES_PASSWORD: test-only
           POSTGRES_DB: test
         ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U waytogo" --health-interval 5s --health-timeout 3s --health-retries 15
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U waytogo -d test" --health-interval 5s --health-timeout 3s --health-retries 15
     defaults:
       run:
         working-directory: backend
@@ -44,10 +63,10 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://waytogo:test-only@localhost:5432/test
       PUBLIC_ORIGIN: http://localhost:3000
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.12"}
-      - run: pip install -r requirements-dev.txt
+      - *checkout
+      - uses: *setup-python
+        with: *python-dev
+      - run: python -m pip install -r requirements-dev.txt
       - name: Set an ephemeral invitation key for the PostgreSQL test service
         run: python -c 'import secrets; print("INVITATION_SIGNING_KEY=" + secrets.token_hex(32))' >> "$GITHUB_ENV"
       - run: ruff check . && ruff format --check .
@@ -130,25 +149,22 @@ jobs:
   # Use a fresh Compose site so the backup includes files uploaded through the browser.
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       E2E_PYTHON: python
       E2E_POLL_DB: compose
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: {node-version: 24}
-      - uses: actions/setup-python@v5
+      - *checkout
+      - *setup-node
+      - uses: *setup-python
         with: {python-version: "3.12"}
       - run: python -m pip install pypdf==7.1.1
-      - uses: pnpm/action-setup@v4
-        with: {version: 11.25.0}
+      - *setup-pnpm
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
       - run: pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
         working-directory: frontend
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
-        working-directory: frontend
-      - name: Build and start the self-hosted application
+      - name: Install Playwright browsers and start the Compose site in parallel
         run: |
           python deploy/init_env.py
           python - <<'PY'
@@ -161,7 +177,17 @@ jobs:
               env.write(f"E2E_DISPOSABLE=1\nE2E_LOCAL_USERNAME=tester\nE2E_LOCAL_PASSWORD={password}\n")
           PY
           docker compose config --quiet
-          docker compose up -d --build --wait --wait-timeout 150
+          # Wait for both commands before running probes or tearing down the site.
+          pnpm --dir frontend exec playwright install --with-deps chromium firefox webkit \
+            > "$RUNNER_TEMP/playwright-install.log" 2>&1 &
+          playwright_pid=$!
+          status=0
+          docker compose up -d --build --wait --wait-timeout 150 || status=$?
+          wait "$playwright_pid" || status=$?
+          echo "::group::Playwright installation"
+          cat "$RUNNER_TEMP/playwright-install.log"
+          echo "::endgroup::"
+          exit "$status"
       - name: Check the local IP entry opens the configured site
         run: |
           curl -fsSL --max-redirs 1 -o /dev/null -w '%{http_code} %{url_effective}\n' \
@@ -173,7 +199,7 @@ jobs:
         run: |
           probe=$(docker compose run --detach --rm --no-deps web)
           trap 'docker stop "$probe" >/dev/null' EXIT
-          for attempt in {1..30}; do
+          for _ in {1..30}; do
             if [ "$(docker inspect -f '{{.State.Health.Status}}' "$probe")" = healthy ]; then exit 0; fi
             sleep 1
           done
